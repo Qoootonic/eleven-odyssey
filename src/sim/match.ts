@@ -786,10 +786,14 @@ export class Match {
     this.noDirect = -1;
     this.pass = null;
   }
+  /** 味方が狙って戻したパスを、キーパーが足で受けている間 */
+  backPass = false;
+  inGoalArea(p: Player) { return this.inBox(p.team, p.x, p.z) && HL - Math.abs(p.x) < 5.8 && Math.abs(p.z) < 9.5; }
+  handOK(p: Player) { return this.isGK(p) && this.inBox(p.team, p.x, p.z); }
   /** ボールを足元（GKは手）に収める */
   gain(p: Player) {
     const b = this.ball, was = b.lastTouch, wasTeam = b.lastTeam;
-    const kicked = this.lastPassBy === was;
+    const kicked = this.lastPassBy === was, back = !!this.pass && this.pass.to === p.id && this.pass.from === was;
     this.touch(p);
     if (this.phase !== 'play') return;
     this.offside = [];
@@ -798,8 +802,9 @@ export class Match {
     b.owner = p.id; b.shotBy = -1;
     b.ax = b.az = 0;
     p.think = 0.08;
-    // 味方の足からのパスは手で扱えない
-    b.held = this.isGK(p) && this.inBox(p.team, p.x, p.z) && !(wasTeam === p.team && was !== p.id && kicked);
+    // キーパーは手で捕る。味方が足で狙って戻したパスだけは手を使えない（ゴールエリアの中では、遊びやすさのため手を使ってよい）
+    b.held = this.handOK(p) && !(back && kicked && wasTeam === p.team && !this.inGoalArea(p));
+    this.backPass = this.isGK(p) && !b.held && back && kicked;
     if (this.isGK(p)) p.think = b.held ? 1.1 : 0.15;
     if (this.teams[p.team].human) this.setCur(p.team, p.id);
     if (p.st === 'jump') this.setState(p, 'run', 0);

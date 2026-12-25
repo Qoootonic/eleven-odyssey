@@ -46,6 +46,17 @@ describe('ルール', () => {
     expect(has(m, (e) => e.type === 'offside')).toBe(true);
     expect(m.next).toMatchObject({ type: 'freekick', team: 1, indirect: true });
   });
+  it('キーパーは手で捕る。味方が狙って戻したパスは、ゴールエリアの外では足で受ける', () => {
+    const get = (back: boolean, out: number) => {
+      const m = open(mk()), g = m.p[m.teams[0].gk], d = m.dir[0], a = give(m, 3, -20 * d, 0);
+      g.x = g.ox = -d * (HL - out); g.z = g.oz = 0;
+      performKick(m, a, { kind: 'pass', c: 0.3, dx: -d, dz: 0, t: 0, target: back ? g.id : 4 });
+      Object.assign(m.ball, { x: g.x, ox: g.x, z: 0, oz: 0, y: 0.1, oy: 0.1 });
+      m.gain(g); m.step([emptyPad(), null]);
+      return m.ball.owner === g.id && m.ball.held;
+    };
+    expect(get(false, 10)).toBe(true); expect(get(true, 10)).toBe(false); expect(get(true, 3)).toBe(true);
+  });
   it('オフサイドの位置の味方は、シュートをよけるので笛が鳴らない', () => {
     const run = (shot: boolean) => {
       const m = new Match({ teams: [TEAMS[0], TEAMS[1]], halfMinutes: 5, humans: [false, false], seed: 1 }), d = m.dir[0], b = m.ball, q = m.p.find((p) => p.team === 0 && !m.isGK(p))!;

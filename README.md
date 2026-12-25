@@ -83,6 +83,7 @@ Node.js 22.18 以上と、WebGL 2 が使えるブラウザが必要です。
 
 - 試合時間は前後半それぞれ3・5・7・10分（初期値5分、画面の時計は45分換算）
 - オフサイド、ファウル、警告・退場、FK（間接を含む）、PK、CK、スローイン、ゴールキック、アディショナルタイム、交代5人
+- キーパーは、ペナルティエリアの中ではボールを手で捕り、足元のボールも拾い上げます。味方が狙って戻したパスは、実際のルールどおり足で受けます。ただしゴールエリア（ゴール前の小さい枠）の中では、遊びやすさのため手で捕れます
 - CK・スローイン・ゴールキックから直接受ける時は、オフサイドになりません。その後に味方がもう一度つないだボールでは、実際のルールどおりオフサイドになります。CKを蹴るまで、攻める側は相手の守備より前に出ません。オフサイドの位置にいる味方はシュートをよけ、パスの受け手はオフサイドにならない味方を優先します
 - 場面の言葉：スローイン、コーナーキック、ゴールキック、フリーキック、ナイスセーブ、惜しい！などを画面に出し、実況の声でも伝えます。得点の時は「ゴーーール！！」と1文字ずつ出て、声でも長く叫びます
 - 会場3種（球技専用の蒼天スタジアム、陸上トラックのある潮風総合競技場、木々に囲まれた緑丘グラウンド）と、芝5種（縦じま・市松・ななめ・円もよう・使い込んだ芝）。「試合の準備」の「会場」から、実物を見ながら選べます。会場と芝は見た目だけの違いで、ボールの転がりは同じです
@@ -216,7 +217,7 @@ node scripts/make-body.ts <フォルダ>  # 選手の体を作り直す
 | Fluid (R3) General MIDI SoundFont（Frank Wen 作、[Ubuntuの配布元](https://packages.ubuntu.com/noble/fluid-soundfont-gm)） | BGMの音色。`odyssey.sf3` は、使う音色だけを抜き出して圧縮したもの | MIT License |
 | [flag-icons](https://github.com/lipis/flag-icons) 7.10.0 | 48か国の国旗。細かい絵の旗は小さな画像に変換 | MIT License |
 | [openfootball/worldcup.json](https://github.com/openfootball/worldcup.json) | 47か国の代表メンバーを調べた元の資料。選手名は少し変え、能力値はこのゲーム用に付けたもの | CC0 |
-| HTS Voice "Mei"（MMDAgent Project Team、名古屋工業大学）。[Open JTalk](https://open-jtalk.sp.nitech.ac.jp/)（[pyopenjtalk](https://github.com/r9y9/pyopenjtalk)）で文章を読ませ、大きさと音質を整えて使用 | 実況の声（`src/audio/assets/voice.mp3`）。`scripts/make-voice.py` で作り直せる | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| HTS Voice "NIT ATR503 M001"（名古屋工業大学・東京工業大学。Ubuntu の `hts-voice-nitech-jp-atr503-m001`）。[Open JTalk](https://open-jtalk.sp.nitech.ac.jp/)（[pyopenjtalk](https://github.com/r9y9/pyopenjtalk)）で文章を読ませ、[WORLD](https://github.com/mmorise/World)（pyworld）で低く太く、力強い話し方に加工 | 実況の声（`src/audio/assets/voice.mp3`）。`scripts/make-voice.py` で作り直せる | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | [MakeHuman](https://github.com/makehumancommunity/makehuman) の人体モデル（基本の形・変形・骨組み） | 選手の体。服・髪・靴はこのゲーム用に体の表面から作った。MakeHumanのプログラムは使っていない | CC0 1.0 |
 
 全文と著作権の表示は [`src/licenses.txt`](src/licenses.txt) にあります。ゲームの「設定」→「音の設定」→「ライセンス」でも開けます。

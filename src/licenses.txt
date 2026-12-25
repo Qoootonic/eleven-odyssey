@@ -315,9 +315,10 @@ SOFTWARE.
 MakeHuman Community (https://github.com/makehumancommunity/makehuman)
 CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
 
-■ HTS Voice "Mei"（実況の声）
+■ HTS Voice "NIT ATR503 M001"（実況の声）
 
-Copyright (c) 2009-2013 Nagoya Institute of Technology, Department of Computer Science
-MMDAgent Project Team (http://www.mmdagent.jp/)
+Copyright (c) 2003-2012 Nagoya Institute of Technology, Department of Computer Science
+              2003-2008 Tokyo Institute of Technology, Interdisciplinary Graduate School of Science and Engineering
 Creative Commons Attribution 3.0 (https://creativecommons.org/licenses/by/3.0/)
-Open JTalk で文章を読ませ、声の高さ・大きさ・音質を変えて使っています。
+配布元: http://open-jtalk.sourceforge.net/
+Open JTalk で文章を読ませ、声の高さ・抑揚・響き・大きさを変えて使っています。

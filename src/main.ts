@@ -538,7 +538,7 @@ function config(back: () => void) {
     choice(h, 'q', '画質', settings.quality, [['auto', '自動'], ['low', '軽い'], ['mid', '標準'], ['high', 'きれい']], (v) => { settings.quality = v; quality.apply(); redo(); }),
     choice(h, 'radar', '全体マップ', settings.radar, [['off', 'なし'], ['small', '小さく'], ['big', '大きく']], (v) => { settings.radar = v; redo(); }),
     `<div class="row two-in">${choice(h, 'sup', '必殺シュート', settings.special ? 'y' : 'n', [['y', 'あり'], ['n', 'なし']], (v) => { settings.special = v === 'y'; redo(); })}${choice(h, 'rep', 'ゴールのリプレイ', settings.replay ? 'y' : 'n', [['y', 'あり'], ['n', 'なし']], (v) => { settings.replay = v === 'y'; redo(); })}</div>`,
-    `<div class="row two-in">${choice(h, 'zoom', '選手の大きさ', settings.zoom, [['small', '小さい'], ['mid', 'ふつう'], ['big', '大きい']], (v) => { settings.zoom = v; redo(); })}${choice(h, 'dash', 'ダッシュ', settings.dash, [['flick', 'はじく'], ['always', 'いつも'], ['far', '大きく倒す']], (v) => { settings.dash = v; redo(); })}</div>`,
+    `<div class="row two-in">${choice(h, 'cam', '選手の大きさ', settings.cam, [['small', '小さい'], ['mid', 'ふつう'], ['big', '大きい']], (v) => { settings.cam = v; redo(); })}${choice(h, 'dash', 'ダッシュ', settings.dash, [['flick', 'はじく'], ['always', 'いつも'], ['far', '大きく倒す']], (v) => { settings.dash = v; redo(); })}</div>`,
     choice(h, 'touch', 'スマホの操作', settings.touch, [['puni', 'なぞり操作'], ['pad', '画面のコントローラー']], (v) => { settings.touch = v; redo(); }),
   ];
   const how = settings.touch === 'puni' ? `左半分をゆっくりなぞると小走り、${DASH_HOW[settings.dash]}。右半分はタップでパス、長押しでシュート、上へはじくとスルーパス、横へはじくとロングパス、下へはじくとヘディングダッシュ。` : `左のスティックで移動、右のボタンでパスやシュート。スティックをゆっくり倒すと小走り、${DASH_HOW[settings.dash]}。`;

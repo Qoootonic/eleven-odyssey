@@ -23,8 +23,8 @@ function trailTex() {
   for (const [y, h, x] of [[2, 5, 40], [12, 8, 0], [25, 5, 30]]) { g.beginPath(); g.moveTo(x, y + h / 2); g.lineTo(128, y); g.lineTo(128, y + h); g.fill(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-/** 選手の大きさの設定ごとの、カメラの寄り具合。小さい順に約1倍・1.2倍・1.45倍 */
-const NEAR = { small: 0, mid: 0.36, big: 0.62 };
+/** 選手の大きさの設定ごとの、カメラの寄り具合。最初の版と比べて小さい順に約1.2倍・1.45倍・1.75倍 */
+const NEAR = { small: 0.36, mid: 0.62, big: 0.86 };
 export class View {
   gl: THREE.WebGLRenderer;
   scene = new THREE.Scene();
@@ -216,8 +216,8 @@ export class View {
     const sc = m.phase === 'goal' && m.phaseT > 0.9 ? m.p[m.scorer] : null;
     const lead = m.phase === 'play' ? clamp(b.vx * 0.18, -4, 4) + m.dir[m.poss] * 2 : 0;
     // 近いカメラほど映る範囲が狭いので、手前と奥への動きに大きめについていく
-    const near = this.attract ? 0 : NEAR[settings.zoom] ?? NEAR.mid;
-    let tx = sc ? sc.x : clamp(bx + lead, -HL + 13, HL - 13), tz = sc ? sc.z : clamp(bz * (0.7 + near * 0.4) - 1, -HW, 21 + near * 14);
+    const near = this.attract ? 0 : NEAR[settings.cam] ?? NEAR.mid;
+    let tx = sc ? sc.x : clamp(bx + lead, -HL + 13 - near * 7, HL - 13 + near * 7), tz = sc ? sc.z : clamp(bz * (0.7 + near * 0.4) - 1, -HW, 21 + near * 14);
     // セットプレーではキッカーとゴール前を一緒に映す
     const r = m.phase === 'ready' ? m.restart : null, gx = r ? HL * m.dir[r.team] : 0;
     const wide = !!r && (r.type === 'corner' || (r.type === 'freekick' && Math.abs(gx - r.x) < 36));

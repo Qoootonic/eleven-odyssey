@@ -77,3 +77,10 @@ const shelfBy = new Map(SHELVES.flatMap((s) => s.teams.map((t) => [t.id, s])));
 export const shelfOf = (id: string) => shelfBy.get(id)!;
 const byId = new Map(ALL.map((t) => [t.id, t]));
 export const teamOf = (id: string) => byId.get(id)!;
+/** 経営モードのクラブのように、遊んでいる間だけあるチーム。ALL の後ろに並べ、棚には出さない */
+export const FIXED = ALL.length;
+export function setExtra(l: TeamData[]) {
+  for (const t of ALL.splice(FIXED)) byId.delete(t.id);
+  for (const t of l) { ALL.push(t); byId.set(t.id, t); }
+}
+export const isExtra = (id: string) => ALL.findIndex((t) => t.id === id) >= FIXED;

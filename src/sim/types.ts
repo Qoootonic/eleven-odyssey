@@ -90,6 +90,8 @@ export interface Player {
   kick: Kick | null;
   /** 目標と走り方 */
   tx: number; tz: number; sprint: boolean;
+  /** 人が操作しているときの速さの倍率。小走りとダッシュの差をはっきりさせる */
+  pace: number;
   stamina: number;
   yellow: number;
   off: boolean;

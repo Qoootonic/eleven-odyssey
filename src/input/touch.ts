@@ -6,14 +6,16 @@ import { stage, toStage } from '../ui/stage.ts';
 const LONG = 0.17; // 長押しと見なすまでの秒数
 const FLICK = 30; // フリックと見なす移動量(px)
 const PUNI_R = 44;
-/** ダッシュを始める倒し具合と、続ける倒し具合。始めより続ける方をゆるくして、途切れにくくする */
-const RUN = { easy: [0.58, 0.4], always: [0.19, 0.18], far: [1.18, 1.18] } as const;
+/** ダッシュを始める倒し具合と、続ける倒し具合。「はじく」は一度走り出せば、指を離すか中心へ戻すまで続く */
+const RUN = { flick: [1.35, 0.2], always: [0.19, 0.18], far: [1.18, 1.18] } as const;
+/** はじいたと見なす速さ(px/ミリ秒)と、その間に動く最小の量(px) */
+const SNAP = 0.42, SNAP_D = 16;
 type Face = Btn | 'dash' | 'head';
 const FACES: { id: Btn; key: string; at: [number, number]; att: string; def: string }[] = [
   { id: 'pass', key: 'A', at: [0, 1], att: 'パス', def: '切替' }, { id: 'long', key: 'B', at: [1, 0], att: 'ロング', def: '寄せる' },
   { id: 'shoot', key: 'X', at: [-1, 0], att: 'シュート', def: 'スライド' }, { id: 'through', key: 'Y', at: [0, -1], att: 'スルー', def: 'GK' },
 ];
-interface Stick { id: number; ox: number; oy: number; x: number; y: number; run?: boolean }
+interface Stick { id: number; ox: number; oy: number; x: number; y: number; run?: boolean; log: [number, number, number][] }
 interface Gesture { id: number; x0: number; y0: number; t0: number; held: Btn | null; done: boolean }
 interface Pulse { btn: Btn | 'head'; power: number; dx: number; dz: number; on: boolean }
 
@@ -74,8 +76,8 @@ export class Touch {
     if (settings.touch === 'pad') {
       const f = this.hit(x, y);
       if (f) this.btns.set(e.pointerId, f);
-      else if (x < stage.w * 0.5 && !this.stick) { const [cx, cy] = this.center('stick'); this.stick = { id: e.pointerId, ox: cx, oy: cy, x, y }; }
-    } else if (x < stage.w / 2) { if (!this.stick) this.stick = { id: e.pointerId, ox: x, oy: y, x, y }; }
+      else if (x < stage.w * 0.5 && !this.stick) { const [cx, cy] = this.center('stick'); this.stick = { id: e.pointerId, ox: cx, oy: cy, x, y, log: [[e.timeStamp, x, y]] }; }
+    } else if (x < stage.w / 2) { if (!this.stick) this.stick = { id: e.pointerId, ox: x, oy: y, x, y, log: [[e.timeStamp, x, y]] }; }
     else if (!this.gest) this.gest = { id: e.pointerId, x0: x, y0: y, t0: performance.now(), held: null, done: false };
   }
   private move(e: PointerEvent) {
@@ -88,8 +90,14 @@ export class Touch {
     const s = this.stick, g = this.gest;
     if (s?.id === e.pointerId) {
       s.x = x; s.y = y;
+      if (settings.dash === 'flick' && !s.run) { // 直前の約0.08秒の動きが速ければダッシュ
+        s.log.push([e.timeStamp, x, y]);
+        while (s.log.length > 2 && e.timeStamp - s.log[1][0] > 80) s.log.shift();
+        const [t0, x0, y0] = s.log[0], l = Math.hypot(x - x0, y - y0);
+        if (l > SNAP_D && l / Math.max(16, e.timeStamp - t0) > SNAP) s.run = true;
+      } else s.log = [[e.timeStamp, x, y]];
       if (settings.touch === 'puni') { // 指が離れすぎたら根元がついてくる
-        const d = Math.hypot(x - s.ox, y - s.oy), max = PUNI_R * (settings.dash === 'far' ? 1.5 : 1.15); // 近くでついてくるほど、すぐ逆へ向ける
+        const d = Math.hypot(x - s.ox, y - s.oy), max = PUNI_R * (settings.dash === 'far' || (settings.dash === 'flick' && !s.run) ? 1.5 : 1.1); // 近くでついてくるほど、すぐ逆へ向ける
         if (d > max) { s.ox = x - ((x - s.ox) / d) * max; s.oy = y - ((y - s.oy) / d) * max; }
       }
     } else if (g?.id === e.pointerId && !g.done && (!g.held || performance.now() - g.t0 < 350)) { // 長押しに入った直後でも、弾けばフリック
@@ -123,7 +131,7 @@ export class Touch {
     if (s) {
       const R = settings.touch === 'puni' ? PUNI_R : this.unit() * 1.05, dx = (s.x - s.ox) / R, dy = (s.y - s.oy) / R, d = Math.hypot(dx, dy);
       if (d > 0.18) { const k = Math.min(1, d) / d; p.mx = dx * k; p.mz = dy * k; }
-      const [on, keep] = RUN[settings.dash] ?? RUN.easy;
+      const [on, keep] = RUN[settings.dash] ?? RUN.flick;
       s.run = d > (s.run ? keep : on);
       if (s.run) p.dash = true;
     }
@@ -172,7 +180,7 @@ export class Touch {
     }
     const dx = s ? s.x - s.ox : 0, dy = s ? s.y - s.oy : 0, d = Math.hypot(dx, dy), k = d > R ? R / d : 1;
     knob.style.transform = `translate(${dx * k}px,${dy * k}px)`;
-    base.classList.toggle('run', !!s?.run);
+    base.classList.toggle('run', !!s?.run); knob.classList.toggle('run', !!s?.run);
     const on = new Set(this.btns.values());
     this.el.querySelectorAll<HTMLElement>('[data-f]').forEach((b) => b.classList.toggle('on', on.has(b.dataset.f as Face)));
   }

@@ -15,6 +15,14 @@ import { buildStadium, crowdMotion, turfSnow, disposeTree, SUN, VENUES, type Gra
 const BALL_R = 0.17;
 export const CURSOR_COLORS = ['#ffe03a', '#ff6f91'];
 
+/** 後ろへ細く消えていく光の尾 */
+function trailTex() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 32;
+  const g = c.getContext('2d')!, l = g.createLinearGradient(0, 0, 128, 0);
+  l.addColorStop(0, 'rgb(255 206 46 / 0)'); l.addColorStop(1, 'rgb(255 236 160 / 1)'); g.fillStyle = l;
+  for (const [y, h, x] of [[2, 5, 40], [12, 8, 0], [25, 5, 30]]) { g.beginPath(); g.moveTo(x, y + h / 2); g.lineTo(128, y); g.lineTo(128, y + h); g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
 /** 選手の大きさの設定ごとの、カメラの寄り具合。小さい順に約1倍・1.2倍・1.45倍 */
 const NEAR = { small: 0, mid: 0.36, big: 0.62 };
 export class View {
@@ -36,6 +44,9 @@ export class View {
   private blob: THREE.Mesh;
   private land: THREE.Mesh;
   private rings: THREE.Mesh[] = [];
+  /** ダッシュ中の足元の光の尾と、その強さ（0〜1） */
+  private trails: THREE.Mesh[] = [];
+  private dash = [0, 0];
   private stadium: THREE.Group | null = null;
   private look = new THREE.Vector3();
   private zoom = 0;
@@ -89,6 +100,8 @@ export class View {
       const tri = new THREE.Mesh(new THREE.CircleGeometry(0.34, 3).rotateX(-Math.PI / 2), r.material as THREE.Material);
       tri.position.x = 1.02; tri.scale.set(0.8, 1, 0.8);
       r.add(tri); this.rings.push(r);
+      const tr = flat(new THREE.PlaneGeometry(1, 1).translate(-0.5, 0, 0), '#ffffff', 1, 0.032);
+      Object.assign(tr.material as THREE.MeshBasicMaterial, { map: trailTex() }); tr.visible = false; this.trails.push(tr);
     }
     this.scene.add(this.ball);
   }
@@ -184,10 +197,19 @@ export class View {
     const charge = !show && b.owner >= 0 && m.p[b.owner].st === 'kick' && m.p[b.owner].kick?.sup ? m.p[b.owner] : null;
     this.fx.update(dt, this.time, this.ball.position, show ? 0 : b.sup, charge ? this.players.pos[charge.id] : null, charge?.kick?.sup ?? 1);
     for (const t of [0, 1]) {
-      const r = this.rings[t], c = m.p[m.ctrl[t].cur];
+      const r = this.rings[t], c = m.p[m.ctrl[t].cur], tr = this.trails[t];
+      tr.visible = false;
       if (m.hideCursor || show) { r.visible = false; continue; }
       r.visible = m.teams[t].human && !!c && !c.off && m.phase !== 'goal' && !this.attract && this.wide < 0.3;
       if (r.visible) { const q = this.players.pos[c.id]; r.position.x = q.x; r.position.z = q.z; r.rotation.y = -c.face; }
+      // ダッシュ中は足元の輪が大きくなり、後ろに光の尾が伸びる
+      const sp = c ? hyp(c.vx, c.vz) : 0, on = r.visible && c.sprint && sp > 6.8 && m.phase === 'play';
+      const f = this.dash[t] += ((on ? 1 : 0) - this.dash[t]) * Math.min(1, dt * (on ? 9 : 6));
+      r.scale.setScalar(1 + f * 0.22);
+      if (r.visible && f > 0.04) {
+        tr.visible = true; tr.position.x = r.position.x; tr.position.z = r.position.z; tr.rotation.y = -Math.atan2(c.vz, c.vx);
+        tr.scale.set(f * (4 + Math.sin(this.time * 30) * 0.3), 1, 1.5); (tr.material as THREE.MeshBasicMaterial).opacity = f;
+      }
     }
 
     // カメラ

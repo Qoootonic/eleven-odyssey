@@ -158,6 +158,7 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 .t-base { border-radius: 50%; background: rgb(10 23 64 / .38); border: 3px solid #fff; opacity: var(--o); }
 .t-base.run { border-color: var(--sun); background: rgb(255 206 46 / .3); }
 .t-knob { border-radius: 50%; background: #fff; opacity: calc(var(--o) + .15); }
+.t-knob.run { background: var(--sun); opacity: .95; } .t-knob.run::after { content: "ダッシュ"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink); font-size: 11px; font-weight: 900; white-space: nowrap; }
 .t-btn { border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 900; line-height: 1; white-space: nowrap; background: var(--navy); border: 3px solid #fff; opacity: var(--o); }
 .t-shoot { background: var(--hot); } .t-through { background: #0d8a5f; } .t-long { background: #1c5fd0; } .t-dash { background: #6a4bd0; } .t-head { background: #c2570c; }
 .t-btn.on { opacity: 1; background: var(--sun); color: var(--ink); transform: scale(1.08); }

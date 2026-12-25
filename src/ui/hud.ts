@@ -22,8 +22,8 @@ export class Hud {
 
   build(m: Match) {
     const c = (t: number) => (t === 1 && m.opts.useAway ? m.teams[1].data.away : m.teams[t].data.kit).shirt;
-    this.root.innerHTML = `<div class="bug" data-e="bug"><div class="tm" style="--c:${c(0)}"><span>${flagImg(m.teams[0].data.id)}${esc(m.teams[0].data.code)}</span></div><div class="sc"><span data-e="score"></span></div>
-      <div class="tm r" style="--c:${c(1)}"><span>${esc(m.teams[1].data.code)}${flagImg(m.teams[1].data.id)}</span></div><div class="ck"><span data-e="clock"></span></div><div class="ad" data-e="added" hidden></div></div>
+    this.root.innerHTML = `<div class="bug" data-e="bug"><div class="tm" style="--c:${c(0)}"><span>${flagImg(m.teams[0].data.id)}${esc(m.teams[0].data.code)}</span></div><div class="sc"><span data-e="s0"></span><i></i><span data-e="s1"></span></div>
+      <div class="tm r" style="--c:${c(1)}"><span>${esc(m.teams[1].data.code)}${flagImg(m.teams[1].data.id)}</span></div><div class="time"><span data-e="clock"></span><b data-e="added" hidden></b></div></div>
       <div class="banner" data-e="banner"></div>
       ${[0, 1].map((t) => `<div class="tag" data-e="tag${t}" style="--k:${CURSOR_COLORS[t]}" hidden><span data-e="pw${t}" class="pw"><i data-e="pf${t}"></i></span><span data-e="nm${t}"></span><span class="arrow"></span></div>`).join('')}
       <div class="me" data-e="me" hidden><span data-e="mename"></span><span class="st"><i data-e="mest"></i></span></div><div class="help keys" data-e="help"></div>`;
@@ -54,12 +54,12 @@ export class Hud {
   panel(html: string) { if (this.cache.panel !== html && this.el.bug) { this.cache.panel = html; this.el.bug.className = 'mode'; this.el.bug.innerHTML = html; } }
 
   update(m: Match, view: View, input: Input, dt: number) {
-    if (!this.el.score) return;
+    if (!this.el.s0) return;
     if (!m.noClock) this.clock(m);
     this.live(m, view, input, dt);
   }
   private clock(m: Match) {
-    this.text('score', `${m.teams[0].stats.goals} - ${m.teams[1].stats.goals}`);
+    for (const t of [0, 1]) this.text(`s${t}`, String(m.teams[t].stats.goals));
     const base = m.half * 45, tot = Math.floor(m.clock), show = Math.min(tot, base * 60);
     this.text('clock', `${String(Math.floor(show / 60)).padStart(2, '0')}:${String(show % 60).padStart(2, '0')}`);
     this.el.added.hidden = m.added < 0;
@@ -98,11 +98,11 @@ export class Hud {
       this.el.mest.className = p.stamina < 0.4 ? 'low' : '';
       this.root.classList.toggle('touch', input.device === 'touch');
       if (input.device === 'touch') return;
-      const dev = input.device, att = m.attacking(h as 0 | 1), k = (a: 'pass' | 'shoot' | 'through' | 'long' | 'dash') => (dev === 'pad' ? padName(input.bind.pad[a]) : keyName(input.bind.key[a]));
+      const dev = input.device, att = m.attacking(h as 0 | 1), k = (a: 'pass' | 'shoot' | 'through' | 'long' | 'dash' | 'head') => (dev === 'pad' ? padName(input.bind.pad[a]) : keyName(input.bind.key[a]));
       const key = `${att}${dev}${JSON.stringify(input.bind[dev])}`;
       if (this.cache.help !== key) {
         this.cache.help = key;
-        const l = att ? [['pass', 'パス'], ['shoot', 'シュート'], ['through', 'スルーパス'], ['long', 'ロングパス'], ['dash', 'ダッシュ']] as const
+        const l = att ? [['pass', 'パス'], ['shoot', 'シュート'], ['through', 'スルーパス'], ['long', 'ロングパス'], ['dash', 'ダッシュ'], ['head', 'ヘッド']] as const
           : [['pass', '選手切替'], ['shoot', 'スライディング'], ['through', 'GK飛び出し'], ['long', '体を寄せる'], ['dash', 'ダッシュ']] as const;
         this.el.help.innerHTML = l.map(([a, n]) => `<kbd>${esc(k(a))}</kbd>${n}`).join('　');
       }

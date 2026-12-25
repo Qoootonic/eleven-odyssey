@@ -29,6 +29,9 @@ export const DRILLS: DrillDef[] = [
   { id: 'through', name: 'スルーパス', goal: 3, ball: 8, on: [{ id: 8, x: 2, z: 0 }, { id: 10, x: 17, z: 5 }, { id: 13, x: 20, z: -5 }, { id: 14, x: 20, z: 5 }, { id: 11, x: HL - 1.5, z: 0 }],
     how: key('相手の裏へ走る味方に向けてC', '相手の裏へ走る味方に向けてY', '味方の方へ左を倒して、右半分を上へはじく'),
     check: (d) => d.passed(['through']) },
+  { id: 'head', name: 'ヘディングダッシュ', goal: 3, ball: 8, on: [{ id: 8, x: -14, z: 0 }],
+    how: key('走りながらD。頭で弾ませて、ふつうのドリブルより速く走れる。もう一度Dで足元へ', '走りながらLB。頭で弾ませて、ふつうのドリブルより速く走れる。もう一度LBで足元へ', '左で走りながら、右半分を下へはじく。頭で弾ませて速く走れる。もう一度下で足元へ'),
+    check: (d) => (d.m.heading(d.m.p[8]) && d.m.ball.headT > 1.5 ? 'ok' : d.m.phase === 'dead' ? 'ng' : null) },
   { id: 'shoot', name: 'シュート', goal: 3, ball: 10, on: [{ id: 10, x: 28, z: 6 }, { id: 11, x: HL - 1.5, z: 0 }],
     how: key('GKの手前でX。長押しで強く、上下の矢印で狙う。近づきすぎるとGKに止められる', 'GKの手前でX。長押しで強く、スティックの上下で狙う', 'GKの手前で右半分を長押しし、離して打つ。左の上下で狙う'),
     check: (d) => (d.m.phase === 'goal' && d.m.teams[0].stats.goals > d.goals0 ? 'ok' : d.keeperHas() || d.m.phase === 'dead' ? 'ng' : null) },
@@ -90,9 +93,9 @@ export class Drill {
     }
     const o = m.p[d.ball];
     b.x = b.ox = o.x + Math.cos(o.face) * 0.6; b.z = b.oz = o.z; b.y = b.oy = b.vx = b.vy = b.vz = b.ax = b.az = 0;
-    b.owner = o.id; b.held = false; b.shotBy = -1; b.kickId++; b.lastTouch = o.id; b.lastTeam = o.team; m.poss = o.team;
+    b.owner = o.id; b.held = false; b.head = -1; b.shotBy = -1; b.kickId++; b.lastTouch = o.id; b.lastTeam = o.team; m.poss = o.team;
     m.ctrl[0].cur = o.team === 0 ? o.id : d.on.find((q) => q.id < 11 && q.id > 0)!.id;
-    m.ctrl[0].buf = m.ctrl[0].charge = null;
+    m.ctrl[0].buf = m.ctrl[0].charge = null; m.ctrl[0].headCool = m.ctrl[0].headWait = 0;
     if (d.id === 'run') this.nextMark();
   }
   private nextMark() {
@@ -118,6 +121,6 @@ export class Drill {
     this.last = r;
     if (r === 'ok') { this.count++; if (this.def.goal && this.count >= this.def.goal) { this.clear = true; return; } }
     if (this.def.id === 'run') this.nextMark();
-    else if (r === 'ng' || m.phase === 'goal' || this.def.id === 'through' || this.def.id === 'defend' || this.def.id === 'long') this.wait = m.phase === 'goal' ? 2 : 1.1;
+    else if (r === 'ng' || m.phase === 'goal' || this.def.id === 'through' || this.def.id === 'defend' || this.def.id === 'long' || this.def.id === 'head') this.wait = m.phase === 'goal' ? 2 : 1.1;
   }
 }

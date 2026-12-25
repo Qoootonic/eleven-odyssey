@@ -4,7 +4,7 @@ import { clamp, hyp } from './util.ts';
 
 export const newBall = (): Ball => ({
   x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ax: 0, az: 0, ox: 0, oy: 0, oz: 0,
-  owner: -1, held: false, kickId: 1, lastTouch: -1, lastTeam: 0, shotBy: -1,
+  owner: -1, held: false, kickId: 1, lastTouch: -1, lastTeam: 0, shotBy: -1, head: -1, headT: 0,
 });
 
 type Kin = Pick<Ball, 'x' | 'y' | 'z' | 'vx' | 'vy' | 'vz' | 'ax' | 'az'>;

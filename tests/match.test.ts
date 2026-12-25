@@ -208,3 +208,53 @@ describe('通し', () => {
     expect(go()).toEqual(go());
   });
 });
+
+describe('ヘディングダッシュ', () => {
+  const run = (o: Partial<Pad>, n = 90, x = -20, at = 5) => {
+    const m = open(mk(true)); const p = give(m, 8, x, 0); m.ctrl[0].cur = 8; p.grace = 99;
+    for (let i = 0; i < n; i++) m.step([pad({ mx: 1, dash: true, ...(i === at ? o : {}) }), null]);
+    return { m, p };
+  };
+  it('頭の高さで運び、足元のダッシュより速く、疲れやすい', () => {
+    const a = run({ head: true }, 200, -20, 40), b = run({}, 200, -20, 40);
+    expect(a.m.heading(a.p)).toBe(true);
+    expect(a.m.ball.y).toBeGreaterThan(1.5);
+    expect(a.p.x).toBeGreaterThan(b.p.x + 0.8);
+    expect(a.p.stamina).toBeLessThan(b.p.stamina);
+  });
+  it('もう一度押すか、時間がたつと足元に戻る', () => {
+    const { m, p } = run({ head: true });
+    m.step([pad({ mx: 1, head: true }), null]);
+    for (let i = 0; i < 20; i++) m.step([pad({ mx: 1 }), null]);
+    expect(m.heading(p)).toBe(false); expect(m.ball.owner).toBe(8); expect(m.ball.y).toBeLessThan(0.1);
+    const t = run({ head: true }, 230);
+    expect(t.m.heading(t.p)).toBe(false); expect(t.m.ball.owner).toBe(8);
+  });
+  it('途中からシュートとパスにつながる', () => {
+    for (const k of ['shoot', 'pass'] as const) {
+      const { m } = run({ head: true }, 90, 5);
+      for (let i = 0; i < 10; i++) m.step([pad({ mx: 1, [k]: i < 5 }), null]);
+      expect(m.ball.owner).toBe(-1); expect(m.ball.head).toBe(-1);
+      expect(k === 'shoot' ? m.teams[0].stats.shots : m.teams[0].stats.passes).toBe(1);
+    }
+  });
+  it('浮き球を頭で受けて、そのまま走れる', () => {
+    const m = open(mk(true)), p = give(m, 8, 0, 0), b = m.ball; m.ctrl[0].cur = 8;
+    b.owner = -1; b.x = -6; b.y = 1.5; b.vx = 10; b.vy = 5; b.kickId++; b.lastTouch = 6; b.lastTeam = 0;
+    let ok = false;
+    for (let i = 0; i < 90 && !ok; i++) { m.step([pad({ head: i % 20 === 0 }), null]); ok = m.heading(p) && b.y > 1.3; }
+    expect(ok).toBe(true);
+  });
+  it('スライディングで崩される', () => {
+    let lost = 0;
+    for (let s = 1; s <= 30; s++) {
+      const m = open(mk(true, s)), p = give(m, 8, 0, 0), q = m.p[15]; m.ctrl[0].cur = 8;
+      m.step([pad({ mx: 1, head: true }), null]);
+      for (let i = 0; i < 20; i++) m.step([pad({ mx: 1 }), null]);
+      q.x = p.x + 2.4; q.z = p.z; m.slide(q, Math.PI);
+      for (let i = 0; i < 25; i++) m.step([pad({ mx: 1 }), null]);
+      if (m.ball.owner !== 8) lost++;
+    }
+    expect(lost).toBeGreaterThan(20);
+  });
+});

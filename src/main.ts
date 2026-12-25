@@ -127,8 +127,8 @@ function pkEnd() {
   { title, setup: () => { demo(); setup(); }, again: startPk }, null, 'again');
 }
 const marks = (l: boolean[], pad = 0) => [...l.map((v) => `<i class="${v ? 'o' : 'x'}"></i>`), ...Array(Math.max(0, pad - l.length)).fill('<i></i>')].join('');
-const KEY_OF: Record<string, Action> = { Shift: 'dash', Z: 'pass', X: 'shoot', C: 'through', V: 'long' };
-const TOUCH_OF: Record<string, string> = { A: '「パス」', B: '「ロング」', X: '「シュート」', Y: '「スルー」', RB: '「ダッシュ」' };
+const KEY_OF: Record<string, Action> = { Shift: 'dash', Z: 'pass', X: 'shoot', C: 'through', V: 'long', D: 'head' };
+const TOUCH_OF: Record<string, string> = { A: '「パス」', B: '「ロング」', X: '「シュート」', Y: '「スルー」', RB: '「ダッシュ」', LB: '「ヘッド」' };
 function drills() {
   const h: Record<string, () => void> = { back: title };
   DRILLS.forEach((d) => { h[d.id] = () => startDrill(d.id); });
@@ -207,7 +207,7 @@ function config(back: () => void) {
     choice(h, 'q', '画質', settings.quality, [['auto', '自動'], ['low', '軽い'], ['mid', '標準'], ['high', 'きれい']], (v) => { settings.quality = v; quality.apply(); redo(); }),
     choice(h, 'touch', 'スマホの操作', settings.touch, [['puni', 'なぞり操作'], ['pad', '画面のコントローラー']], (v) => { settings.touch = v; redo(); }),
   ];
-  const how = settings.touch === 'puni' ? '左半分をなぞると移動、大きく倒すとダッシュ。右半分はタップでパス、長押しでシュート、上へはじくとスルーパス、横へはじくとロングパス。' : '左のスティックで移動、右のボタンでパスやシュート。スティックを端まで倒してもダッシュします。';
+  const how = settings.touch === 'puni' ? '左半分をなぞると移動、大きく倒すとダッシュ。右半分はタップでパス、長押しでシュート、上へはじくとスルーパス、横へはじくとロングパス、下へはじくとヘディングダッシュ。' : '左のスティックで移動、右のボタンでパスやシュート。スティックを端まで倒してもダッシュします。';
   ui.show(`<section class="screen over"><h2>設定</h2><div class="panel conf">${rows.join('')}<p>${how}</p>
     <div class="row"><span class="lab"></span><button class="btn" data-nav="edit" ${settings.touch === 'pad' ? '' : 'disabled'}><span>大きさ・位置・濃さを調整</span></button><button class="btn" data-nav="keys"><span>キーとパッドの割り当て</span></button></div></div>
     <button class="btn primary" data-nav="back"><span>もどる</span></button></section>`, h, back, document.querySelector('.conf') ? undefined : 'back');
@@ -234,7 +234,7 @@ function keys(back: () => void, wait = '') {
   };
   const table = (l: typeof ACTIONS) => l.map((a) => `<div class="row" style="flex-wrap:nowrap"><span class="grow" style="font-size:15px">${a.label}</span>${cell('key', a.id)}${cell('pad', a.id)}</div>`).join('');
   ui.show(`<section class="screen over"><h2>操作とボタン設定</h2><p style="margin:0">変えたい項目を選んで、新しいキーかボタンを押してください。左がキーボード、右がゲームパッド${input.hasPad() ? '' : '（未接続）'}です。パスやシュートは長押しで強くなります。</p>
-    <div class="panel two"><div class="list" style="max-height:none">${table(ACTIONS.slice(0, 6))}</div><div class="list" style="max-height:none">${table(ACTIONS.slice(6))}<div class="row"><button class="btn" data-nav="reset" ${wait ? 'disabled' : ''}><span>初期設定にもどす</span></button></div></div></div>
+    <div class="panel two"><div class="list" style="max-height:none">${table(ACTIONS.slice(0, 7))}</div><div class="list" style="max-height:none">${table(ACTIONS.slice(7))}<div class="row"><button class="btn" data-nav="reset" ${wait ? 'disabled' : ''}><span>初期設定にもどす</span></button></div></div></div>
     <button class="btn primary" data-nav="back" ${wait ? 'disabled' : ''}><span>もどる</span></button></section>`, h, () => { if (wait) input.cancelCapture(); else back(); }, wait || (document.querySelector('[data-nav^="key-"]') ? undefined : 'back'));
 }
 
@@ -298,7 +298,7 @@ function frame(now: number) {
   if (drill && live && !ui.open) {
     const d = drill.def, dev = input.device === 'touch' ? settings.touch : input.device;
     // 割り当てを変えていても正しいキー名で案内する
-    const how = dev === 'puni' ? d.how.puni : dev === 'key' ? d.how.key.replace(/Shift|[ZXCV](?![a-z])/g, (c) => keyName(input.bind.key[KEY_OF[c]])) : input.device === 'touch' ? d.how.pad.replace(/[ABXY](?![a-z])|RB/g, (c) => TOUCH_OF[c]) : d.how.pad;
+    const how = dev === 'puni' ? d.how.puni : dev === 'key' ? d.how.key.replace(/Shift|[DZXCV](?![a-z])/g, (c) => keyName(input.bind.key[KEY_OF[c]])) : input.device === 'touch' ? d.how.pad.replace(/[ABXY](?![a-z])|RB|LB/g, (c) => TOUCH_OF[c]) : d.how.pad;
     hud.panel(`<div class="now"><b>${d.name}</b>${d.goal ? `<span>${drill.count} / ${d.goal}</span>` : `<span>${drill.count}得点</span>`}${drill.last === 'ok' ? '<em>成功！</em>' : drill.last === 'ng' ? '<em class="ng">もう一度</em>' : ''}</div><p>${esc(how)}</p>`);
     view.mark = drill.mark;
     if (drill.clear) drillEnd();

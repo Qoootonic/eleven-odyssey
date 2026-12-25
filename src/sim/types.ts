@@ -36,6 +36,8 @@ export interface Pad {
   shoot: boolean;
   through: boolean;
   long: boolean;
+  /** ヘディングダッシュ */
+  head?: boolean;
   /** フリックなど、押した瞬間に強さが決まる入力（0〜1） */
   power?: number;
 }
@@ -101,6 +103,9 @@ export interface Ball {
   lastTouch: number;
   lastTeam: TeamId;
   shotBy: number;
+  /** 頭で弾ませながら運んでいる選手（いなければ -1）と、始めてからの秒数 */
+  head: number;
+  headT: number;
 }
 
 export type RestartType = 'kickoff' | 'throwin' | 'goalkick' | 'corner' | 'freekick' | 'penalty';

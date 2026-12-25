@@ -3,7 +3,7 @@
   "name": "アルゼンチン",
   "code": "ARG",
   "formation": "4-3-3",
-  "kit": {"shirt":"#7cc3ea","shorts":"#14161c","socks":"#7cc3ea","accent":"#ffffff","num":"#14161c"},
+  "kit": {"pat":"stripe","sub":"#ffffff","shirt":"#7cc3ea","shorts":"#14161c","socks":"#7cc3ea","accent":"#ffffff","num":"#14161c"},
   "away": {"shirt":"#1d2350","shorts":"#1d2350","socks":"#1d2350","accent":"#7cc3ea","num":"#ffffff"},
   "gk": {"shirt":"#f0801f","shorts":"#22242a","socks":"#f0801f","accent":"#22242a","num":"#22242a"},
   "tactics": {"mind":0,"line":0,"press":0,"style":"center"},

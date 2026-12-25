@@ -23,7 +23,7 @@ const single = !!process.env.SINGLE;
 const netVersion = () => {
   const h = createHash('sha256');
   for (const d of ['src/sim', 'src/net', 'src/data/teams']) for (const f of readdirSync(d).sort()) h.update(readFileSync(`${d}/${f}`));
-  for (const f of ['src/data/clubs.ts', 'src/modes/pk.ts', 'src/ui/online.ts']) h.update(readFileSync(f));
+  for (const f of ['src/data/clubs.ts', 'src/data/leagues.ts', 'src/modes/pk.ts', 'src/ui/online.ts', 'src/ui/clash.ts', 'src/ui/color.ts']) h.update(readFileSync(f));
   return h.digest('hex').slice(0, 12);
 };
 export default defineConfig({

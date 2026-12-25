@@ -3,7 +3,7 @@
   "name": "クロアチア",
   "code": "CRO",
   "formation": "4-3-3",
-  "kit": {"shirt":"#e6303a","shorts":"#ffffff","socks":"#e6303a","accent":"#ffffff","num":"#ffffff"},
+  "kit": {"pat":"check","sub":"#ffffff","shirt":"#e6303a","shorts":"#ffffff","socks":"#e6303a","accent":"#ffffff","num":"#ffffff"},
   "away": {"shirt":"#1d2f6c","shorts":"#1d2f6c","socks":"#1d2f6c","accent":"#e6303a","num":"#ffffff"},
   "gk": {"shirt":"#f2c230","shorts":"#22242a","socks":"#f2c230","accent":"#22242a","num":"#22242a"},
   "tactics": {"mind":0,"line":0,"press":0,"style":"center"},

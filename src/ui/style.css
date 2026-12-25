@@ -336,3 +336,8 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 #rescue { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgb(10 23 64 / .92); color: #fff; padding: 20px; text-align: center; } #rescue h2 { margin: 0; font-size: 24px; } #rescue p { margin: 12px 0 18px; font-size: 16px; line-height: 1.6; } #rescue .btn { justify-self: center; }
 @container (max-height: 480px) { .fields.body { gap: 7px; } }
 @container (max-height: 380px) { .setup h2 { font-size: 17px; } .setup { gap: 5px; } .versus { min-height: 181px; } }
+
+/* リーグごとの棚 */
+.shelf { flex: 1; min-height: 0; width: 100%; display: grid; grid-template-columns: minmax(168px, 24%) minmax(0, 1fr); gap: 16px; } .shelf > .list { max-height: none; min-height: 0; overflow: auto; align-content: start; } .shelf > .list:first-child { display: grid; gap: 6px; } .shelf > .list:first-child .btn { min-height: 44px; font-size: 14px; padding: 4px 10px; justify-content: start; text-align: left; } .shelf .nats { grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); }
+.unis .body { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-content: center; } .uni h3 { margin: 0 0 10px; } .uni .row { flex-wrap: nowrap; } .uni .btn { flex: 1; height: auto; } .uni .btn span { display: grid; justify-items: center; gap: 4px; } .uni .kit { height: min(46cqh, 260px); width: auto; }
+.shelf > .list:first-child { padding-right: 9px; } .shelf > .list:first-child small { display: block; font-size: 11px; opacity: .75; line-height: 1.1; } .nats .nat span { white-space: normal; line-height: 1.15; font-size: 14px; display: block; } .unis .body { padding: 0 12px; } .uni .kit { height: min(40cqh, 260px); }

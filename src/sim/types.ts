@@ -14,7 +14,9 @@ export interface PlayerData {
   skin?: number;
   hair?: number;
 }
-export interface Kit { shirt: string; shorts: string; socks: string; accent: string; num: string }
+/** 服の色。pat は模様（縦じま・横じま・市松・左右色違い・袖違い・たすき）、sub は模様の色 */
+export type Pattern = 'stripe' | 'hoop' | 'check' | 'half' | 'sleeve' | 'sash';
+export interface Kit { shirt: string; shorts: string; socks: string; accent: string; num: string; pat?: Pattern; sub?: string }
 /** 戦術。0 はふつう */
 export interface Tactics {
   /** 攻守の重心 */

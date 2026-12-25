@@ -1,5 +1,6 @@
 import { cost, STAT } from '../custom.ts';
 import { CLUBS } from '../data/clubs.ts';
+import { LEAGUES } from '../data/leagues.ts';
 import { flagImg } from '../data/flags.ts';
 import { teamOf } from '../data/teams/index.ts';
 import { CALL, canMove, moveClub, newCareer, trainMe, type Career, type CareerPos, type CareerType } from '../modes/career.ts';
@@ -17,6 +18,8 @@ const btn = (id: string, n: string, cls = '', off = false) => `<button class="bt
 const seed = () => Math.floor(Math.random() * 2 ** 31);
 const POS: [CareerPos, string][] = [['FW', 'FW 点を取る'], ['MF', 'MF つなぐ'], ['DF', 'DF 守る']];
 const TYPE: [CareerType, string][] = [['speed', '速さ'], ['shoot', 'シュート'], ['pass', 'パス'], ['defend', '守備']];
+/** 入れるクラブ。各国のリーグと架空のリーグから選ぶ */
+const CLUB_LIST = [...CLUBS, ...LEAGUES.flatMap((l) => l.teams)];
 const form = { name: '', pos: 'FW' as CareerPos, type: 'speed' as CareerType, country: 'japan', club: CLUBS[0].id, no: 10, skin: 1, hair: 0, half: 5 };
 export interface CareerDeps { ui: Nav; choice: <T extends string>(h: H, id: string, label: string, now: T, opts: [T, string][], set: (v: T) => void) => string; pickTeam: (head: string, now: string, l: TeamData[], ok: (t: TeamData) => void, back: () => void) => void; nations: TeamData[]; done: () => void; title: () => void }
 
@@ -24,7 +27,7 @@ export interface CareerDeps { ui: Nav; choice: <T extends string>(h: H, id: stri
 export function careerNew(d: CareerDeps, first = 'go') {
   const redo = () => careerNew(d, ''), h: H = { back: d.title };
   h.country = () => d.pickTeam('めざす代表', form.country, d.nations, (t) => { form.country = t.id; redo(); }, redo);
-  h.club = () => d.pickTeam('入るクラブ', form.club, CLUBS, (t) => { form.club = t.id; redo(); }, redo);
+  h.club = () => d.pickTeam('入るクラブ', form.club, CLUB_LIST, (t) => { form.club = t.id; redo(); }, redo);
   h.go = () => { save.career = newCareer({ ...form, name: form.name || '主人公', skill: settings.skill }, seed()); commit(); d.done(); };
   const sw = (k: 'skin' | 'hair', n: string) => `<span class="lab2">${n}</span>${LOOKS[k].map((c, i) => { h[`${k}${i}`] = () => { form[k] = i; redo(); }; return `<button class="swatch ${form[k] === i ? 'on' : ''}" data-nav="${k}${i}" style="--c:${c}" aria-label="${n}${i + 1}"></button>`; }).join('')}`;
   h['no-'] = () => { form.no = form.no <= 1 ? 99 : form.no - 1; redo(); }; h['no+'] = () => { form.no = form.no >= 99 ? 1 : form.no + 1; redo(); };
@@ -43,7 +46,7 @@ export function careerNew(d: CareerDeps, first = 'go') {
 export function careerBody(c: Career, h: H, d: CareerDeps, redo: () => void): string {
   const p = { ...c } as unknown as PlayerData, avg = c.apps ? (c.sum / c.apps).toFixed(1) : '－', line = (n: string, v: string | number) => `<div><span>${n}</span><b>${v}</b></div>`;
   const rows = STAT.map(([k, n], i) => { h[`u${i}`] = () => { if (trainMe(c, i)) { commit(); redo(); } }; const q = cost(c[k]); return `<div class="stat"><span>${n}</span><i style="--v:${c[k]}%"></i><b>${c[k]}</b>${btn(`u${i}`, c[k] >= 99 ? '上限' : `＋1　${q}pt`, '', c[k] >= 99 || c.pts < q)}</div>`; }).join('');
-  h.move = () => d.pickTeam('移籍先のクラブ', c.club, CLUBS, (t) => { if (t.id !== c.club) { moveClub(c, t.id, seed()); commit(); } redo(); }, redo);
+  h.move = () => d.pickTeam('移籍先のクラブ', c.club, CLUB_LIST, (t) => { if (t.id !== c.club) { moveClub(c, t.id, seed()); commit(); } redo(); }, redo);
   return `<div class="ed-cols me-cols"><div class="ed-one"><div class="ed-head">${faceSvg(c.skin, c.hair, teamOf(c.comp.me).kit.shirt)}<div><strong>${esc(c.name)}</strong><span>${c.pos}　${c.age}歳　総合${overall(p)}</span></div><div class="pt"><b>${c.pts}</b>pt</div></div>${rows}</div>
     <div class="ed-one"><div class="call"><span>${flagImg(c.country)}代表の評価</span><i style="--v:${c.call}%"></i><b>${c.call}</b></div><p class="note">${c.world ? '代表として世界大会を戦っています。' : c.call >= CALL ? '代表入り決定！ シーズンの後に世界大会があります。' : `シーズンの終わりに${CALL}あれば、代表に選ばれます。`}</p>
     <div class="recs">${line('試合', c.apps)}${line('得点・アシスト', `${c.goals}・${c.assists}`)}${line('平均採点', avg)}${line('代表の試合', c.caps)}${line('優勝', `${c.titles}回`)}</div>

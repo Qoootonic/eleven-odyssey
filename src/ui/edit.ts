@@ -1,7 +1,7 @@
 import { cost, editPlayer, editTeam, grown, isEdited, MAX_UP, pointsOf, resetTeam, STAT, train, upOf } from '../custom.ts';
 import { flagImg } from '../data/flags.ts';
 import { commit } from '../save.ts';
-import type { Kit, PlayerData, TeamData } from '../sim/types.ts';
+import type { Kit, Pattern, PlayerData, TeamData } from '../sim/types.ts';
 import { overall } from '../team.ts';
 import { esc, type Nav } from './dom.ts';
 import { faceSvg, kitSvg, LOOKS } from './kit.ts';
@@ -11,7 +11,8 @@ type H = Record<string, () => void>;
 const btn = (id: string, n: string, cls = '', off = false) => `<button class="btn ${cls}" data-nav="${id}" ${off ? 'disabled' : ''}><span>${n}</span></button>`;
 /** 押しやすい色の見本。iPhoneでは「自由に選ぶ」で細かい色も選べる */
 const COLORS = ['#ffffff', '#1a1c22', '#8a94a6', '#d42b2b', '#8c1530', '#f07a1c', '#f3c81e', '#8bd13c', '#1f8a4c', '#19a7c9', '#1f5fd0', '#132a6b', '#6a3fc0', '#f08bb4'];
-const PARTS: [keyof Kit, string][] = [['shirt', 'シャツ'], ['shorts', 'パンツ'], ['socks', 'ソックス'], ['num', '背番号']];
+const PARTS: [keyof Kit, string][] = [['shirt', 'シャツ'], ['shorts', 'パンツ'], ['socks', 'ソックス'], ['num', '背番号'], ['sub', '模様の色']];
+const PATS: [Pattern | '', string][] = [['', 'なし'], ['stripe', '縦じま'], ['hoop', '横じま'], ['check', '市松'], ['half', '左右'], ['sleeve', '袖'], ['sash', 'たすき']];
 type Tab = 'train' | 'men' | 'team';
 const TABS: [Tab, string][] = [['train', '育成'], ['men', '選手の編集'], ['team', 'チームの編集']];
 
@@ -27,7 +28,8 @@ export function editScreen(d: Deps, t: TeamData, back: () => void) {
     for (const [i] of TABS) h[`t-${i}`] = () => { st.tab = i; show(); };
     let body: string;
     if (st.tab === 'team') {
-      const k = t[st.kit];
+      const k = t[st.kit], col = k[st.part] ?? k.num;
+      for (const [p] of PATS) h[`q-${p}`] = () => { const { pat: _, ...rest } = k; editTeam(t, { [st.kit]: p ? { ...rest, pat: p, sub: k.sub ?? k.num } : rest }); if (!p && st.part === 'sub') st.part = 'shirt'; redo(); };
       const set = (c: string) => { editTeam(t, { [st.kit]: { ...k, [st.part]: c, ...(st.part === 'num' && { accent: c }) } }); redo(); };
       COLORS.forEach((c, i) => { h[`c${i}`] = () => set(c); });
       for (const [p] of PARTS) h[`p-${p}`] = () => { st.part = p; show(); };
@@ -36,8 +38,9 @@ export function editScreen(d: Deps, t: TeamData, back: () => void) {
       h.reset = () => d.ask(`${esc(t.name)}を元に戻しますか？`, 'チーム名、色、選手の編集が、すべて最初の状態に戻ります。育成で伸びた分は残ります。', '元に戻す', () => { resetTeam(t); redo(); }, () => show());
       body = `<div class="ed-team"><div class="ed-kit">${kitSvg(k)}</div><div class="conf">
         <div class="row"><label>チーム名<input data-in="name" maxlength="14" value="${esc(t.name)}"></label><label class="short">略称<input data-in="code" maxlength="3" value="${esc(t.code)}"></label></div>
-        <div class="row">${btn('k-kit', '1着目', st.kit === 'kit' ? 'on' : '')}${btn('k-away', '2着目', st.kit === 'away' ? 'on' : '')}<span class="gap"></span>${PARTS.map(([p, n]) => btn(`p-${p}`, n, st.part === p ? 'on' : '')).join('')}</div>
-        <div class="row sw">${COLORS.map((c, i) => `<button class="swatch ${k[st.part].toLowerCase() === c ? 'on' : ''}" data-nav="c${i}" style="--c:${c}" aria-label="色${i + 1}"></button>`).join('')}${btn('free', '自由に選ぶ')}<input type="color" value="${k[st.part]}" tabindex="-1" aria-hidden="true"></div>
+        <div class="row">${btn('k-kit', '1着目', st.kit === 'kit' ? 'on' : '')}${btn('k-away', '2着目', st.kit === 'away' ? 'on' : '')}<span class="gap"></span>${PARTS.map(([p, n]) => btn(`p-${p}`, n, st.part === p ? 'on' : '', p === 'sub' && !k.pat)).join('')}</div>
+        <div class="row sw">${COLORS.map((c, i) => `<button class="swatch ${col.toLowerCase() === c ? 'on' : ''}" data-nav="c${i}" style="--c:${c}" aria-label="色${i + 1}"></button>`).join('')}${btn('free', '自由に選ぶ')}<input type="color" value="${col}" tabindex="-1" aria-hidden="true"></div>
+        <div class="row"><label>模様</label>${PATS.map(([p, n]) => btn(`q-${p}`, n, (k.pat ?? '') === p ? 'on' : '')).join('')}</div>
         <div class="row">${btn('reset', '元に戻す', '', !isEdited(t))}</div></div></div>`;
     } else {
       const own = grown(t), src = st.tab === 'train' ? own : t, p = src.players.find((q) => q.no === st.no) ?? src.players[0], up = upOf(t, p.no);

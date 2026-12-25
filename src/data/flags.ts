@@ -1,4 +1,5 @@
 import { CLUBS } from './clubs.ts';
+import { LEAGUES } from './leagues.ts';
 /** 国旗（4:3）。flag-icons（MIT）をもとに、細かい絵の旗は画像にして軽くしたもの */
 const FILES = import.meta.glob<string>('./flags/*', { eager: true, query: '?url', import: 'default' });
 const URLS = Object.fromEntries(Object.entries(FILES).map(([p, u]) => [p.replace(/^.*\/|\.\w+$/g, ''), u]));
@@ -10,6 +11,11 @@ const FLAGS: Record<string, string> = {
 for (const { id, kit } of CLUBS) { // クラブの旗は、ユニフォームの色から作る
   const n = +id.slice(4);
   FLAGS[id] = `<rect width="90" height="60" fill="${kit.shirt}"/>${['<path d="M30 0H60V60H30Z" fill="C"/>', '<path d="M0 60L90 0V60Z" fill="C"/>', '<circle cx="45" cy="30" r="17" fill="C"/>', '<path d="M0 20H90V40H0Z" fill="C"/>'][n % 4].replace('C', kit.shorts)}`;
+}
+/** 各国のクラブは、1着目の服の色と模様で旗を作る（実際の紋章は使わない） */
+for (const { id, kit: k } of LEAGUES.flatMap((l) => l.teams)) {
+  const c = k.sub ?? (k.shorts !== k.shirt ? k.shorts : k.num), r = (d: string) => `<path d="${d}" fill="${c}"/>`;
+  FLAGS[id] = `<rect width="90" height="60" fill="${k.shirt}"/>${{ stripe: r('M18 0H36V60H18ZM54 0H72V60H54Z'), hoop: r('M0 15H90V30H0ZM0 45H90V60H0Z'), check: r('M0 0H30V30H0ZM60 0H90V30H60ZM30 30H60V60H30Z'), half: r('M45 0H90V60H45Z'), sleeve: r('M0 0H18V60H0ZM72 0H90V60H72Z'), sash: r('M0 0H26L90 60H64Z'), none: r('M0 42H90V60H0Z') }[k.pat ?? 'none']}`;
 }
 export const flagUrl = (id: string) => URLS[id] ?? `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="360" height="270" viewBox="0 0 90 60" preserveAspectRatio="none">${FLAGS[id] ?? '<rect width="90" height="60" fill="#8892a6"/>'}</svg>`)}`;
 /** 名前の横に置く旗。名前が必ず並ぶので、読み上げでは飛ばす */

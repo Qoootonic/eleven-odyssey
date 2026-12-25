@@ -1,5 +1,6 @@
 import type { TeamData } from '../../sim/types.ts';
 import { CLUBS } from '../clubs.ts';
+import { LEAGUES, type League } from '../leagues.ts';
 import japan from './japan.json' with { type: 'json' };
 import czechia from './czechia.json' with { type: 'json' };
 import mexico from './mexico.json' with { type: 'json' };
@@ -68,7 +69,11 @@ export const GROUPS: string[][] = [
 export const TEAMS = [japan, czechia, mexico, southafrica, korea, bosnia, canada, qatar, switzerland, brazil, haiti, morocco, scotland, australia, paraguay, turkey, usa, curacao, ecuador, germany, ivorycoast, netherlands, sweden, tunisia, belgium, egypt, iran, newzealand, capeverde, saudiarabia, spain, uruguay, france, iraq, norway, senegal, algeria, argentina, austria, jordan, colombia, drcongo, portugal, uzbekistan, croatia, england, ghana, panama, norden, solaria] as unknown as TeamData[];
 /** 架空の2チームを除いた48か国 */
 export const NATIONS = TEAMS.slice(0, 48);
-/** 国と、マイ選手モードの架空クラブ */
-export const ALL = [...TEAMS, ...CLUBS];
+/** 国と、架空クラブと、各国のリーグのクラブ */
+export const ALL: TeamData[] = [...TEAMS, ...CLUBS, ...LEAGUES.flatMap((l) => l.teams)];
+/** チーム選びの棚。国・各国のリーグ・架空のリーグに分ける */
+export const SHELVES: League[] = [{ id: 'world', name: '世界の代表', teams: [TEAMS[0], ...NATIONS.slice(1).sort((a, b) => a.name.localeCompare(b.name, 'ja'))] }, ...LEAGUES, { id: 'orig', name: '架空のクラブ', teams: [...CLUBS, ...TEAMS.slice(48)] }];
+const shelfBy = new Map(SHELVES.flatMap((s) => s.teams.map((t) => [t.id, s])));
+export const shelfOf = (id: string) => shelfBy.get(id)!;
 const byId = new Map(ALL.map((t) => [t.id, t]));
 export const teamOf = (id: string) => byId.get(id)!;

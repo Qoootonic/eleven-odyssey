@@ -1,4 +1,4 @@
-import { BOX_D, DT, GOAL_HW, HL, HW } from './const.ts';
+import { BOX_D, DT, GOAL_H, GOAL_HW, HL, HW } from './const.ts';
 import type { Match } from './match.ts';
 import type { Player, TeamId } from './types.ts';
 import { clamp, hyp } from './util.ts';
@@ -30,7 +30,7 @@ export function keeperStep(m: Match, g: Player) {
           if (g.think === -9) { // PK：読みで飛ぶ
             g.think = 0; g.react = 0.05;
             const pad = c.prev;
-            const guess = human && Math.abs(pad.mz) > 0.3 ? Math.sign(pad.mz) * 2.4 : m.rng.next() < 0.34 + a * 0.12 ? clamp(zc, -2.8, 2.8) : m.rng.range(-2.8, 2.8);
+            const guess = human && Math.abs(pad.mz) > 0.3 ? Math.sign(pad.mz) * 2.4 : m.rng.next() < 0.08 + a * 0.12 ? clamp(zc, -2.8, 2.8) : m.rng.range(-2.8, 2.8);
             g.diveZ = guess; g.diveY = 0.6; g.offX = 1;
           } else g.offX = 0;
         }
@@ -113,12 +113,19 @@ export function tryKeeper(m: Match): boolean {
       if (dive && m.phase === 'play') m.setState(g, 'dive', 1.05), (g.t = 0.6);
       return true;
     }
-    // 弾く：横か枠の外へ
+    // 弾く：来た球の勢いと、手に当たった場所から行き先を決める
     m.touch(g);
     if (m.phase !== 'play') return true;
-    const d = m.dir[t], side = Math.sign(b.z - g.z || m.rng.next() - 0.5) || 1;
-    const wide = m.rng.next() < 0.72;
-    m.release(g, wide ? -d * m.rng.range(3, 7) : d * m.rng.range(3, 9), m.rng.range(1.5, 5), side * m.rng.range(5, 10));
+    const d = m.dir[t], inX = Math.max(0, -b.vx * d), wide = Math.max(0, (b.x + HL * d) * d); // 向かってくる速さと、ゴールラインまでの距離
+    const off = b.z - g.z, side = Math.sign(dive ? g.diveZ || off : Math.abs(off) > 0.25 ? off : b.vz || off) || 1;
+    let ox = d * v * m.rng.range(0.18, 0.34), oy = m.rng.range(0.8, 2.6), oz = b.vz * 0.45 + side * v * (0.06 + stretch * (b.vz * side < -3 ? 0.1 : 0.28)); // 体や手のひらで前へこぼす
+    if (!shot) { ox = d * m.rng.range(7, 10); oy = m.rng.range(4.5, 6.5); oz = b.vz * 0.35 + side * m.rng.range(1, 3); } // クロスはこぶしで前へ大きく
+    else if (b.y > 1.75 && inX > 8) { ox = -d * inX * 0.5; oy = Math.max(4.5, ((GOAL_H + 0.7 - b.y) * inX * 0.5) / Math.max(0.5, wide) + 4); oz = b.vz * 0.6 + side * 0.8; } // 高い球は指先でバーの上へ
+    else if (stretch > 0.25 && inX > 6) { // 横に伸ばした手で、勢いを残したままポストの外へ。流れに逆らって大きくは曲げられない
+      const vx = inX * 0.45, need = (side * (GOAL_HW + 0.9) - b.z) / (Math.max(0.4, wide) / vx);
+      if (need * side < v * (b.vz * side < -3 ? 0.3 : 0.75)) { ox = -d * vx; oz = side * Math.max(need * side, Math.abs(b.vz) * 0.6, 2.5); oy = m.rng.range(0.6, 2.2); }
+    }
+    m.release(g, ox, oy, oz);
     if (Math.abs(b.z) > HW) b.z = Math.sign(b.z) * HW;
     b.shotBy = -1; g.cool = 0.5;
     m.poss = t;

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { TEAMS } from '../src/data/teams/index.ts';
 import { FORMATIONS } from '../src/sim/formations.ts';
-import { BOX_D, CHARGE_TIME, CIRCLE, DT, HL, HW } from '../src/sim/const.ts';
+import { BOX_D, CHARGE_TIME, CIRCLE, DT, GOAL_H, GOAL_HW, HL, HW } from '../src/sim/const.ts';
 import { performKick } from '../src/sim/kick.ts';
+import { tryKeeper } from '../src/sim/keeper.ts';
 import { Match } from '../src/sim/match.ts';
 import { emptyPad, type MatchEvent, type Pad, type TeamId } from '../src/sim/types.ts';
 
@@ -45,6 +46,23 @@ describe('ルール', () => {
     m.gain(f);
     expect(has(m, (e) => e.type === 'offside')).toBe(true);
     expect(m.next).toMatchObject({ type: 'freekick', team: 1, indirect: true });
+  });
+  it('キーパーが弾いた球は、来た時より速くならず、横への流れに逆らって大きく曲がらず、ゴールにも入らない', () => {
+    let n = 0;
+    for (let seed = 1; seed <= 400; seed++) {
+      const m = open(new Match({ teams: [TEAMS[0], TEAMS[1]], halfMinutes: 5, humans: [false, false], seed })), g = m.p[m.teams[0].gk], d = m.dir[0], b = m.ball, r = (k: number) => ((seed * k) % 97) / 97;
+      for (const p of m.p) if (p !== g) p.x = 0;
+      const off = (r(31) - 0.5) * 2.2, vz = (r(53) - 0.5) * 24, vx = -d * (14 + r(71) * 18);
+      g.x = g.ox = -d * (HL - 1.5); g.z = g.oz = (r(17) - 0.5) * 3; m.setState(g, 'dive', 1.05); g.diveZ = Math.sign(off) * 0.8;
+      Object.assign(b, { owner: -1, held: false, x: g.x + d * 0.1, z: g.z + off, y: r(41) * 2.2, vx, vz, vy: 0, ax: 0, az: 0, shotBy: 20, lastTeam: 1, lastTouch: 20, sup: 0 });
+      b.ox = b.x - vx / 60; b.oz = b.z - vz / 60; b.oy = b.y;
+      if (!tryKeeper(m) || b.owner >= 0) continue;
+      n++;
+      expect(Math.sqrt(b.vx ** 2 + b.vz ** 2)).toBeLessThan(Math.sqrt(vx ** 2 + vz ** 2) * 1.05);
+      if (Math.abs(vz) > 6 && b.vz * vz < 0) expect(Math.abs(b.vz)).toBeLessThan(Math.sqrt(vx ** 2 + vz ** 2) * 0.4);
+      const gone = b.vx * d < 0; if (gone) { const T = (HL - Math.abs(b.x)) / Math.abs(b.vx), z = Math.abs(b.z + b.vz * T), y = b.y + b.vy * T - 5 * T * T; expect(z > GOAL_HW - 0.1 || y > GOAL_H - 0.25, `${seed} z${z} y${y}`).toBe(true); }
+    }
+    expect(n).toBeGreaterThan(40);
   });
   it('キーパーは手で捕る。味方が狙って戻したパスは、ゴールエリアの外では足で受ける', () => {
     const get = (back: boolean, out: number) => {

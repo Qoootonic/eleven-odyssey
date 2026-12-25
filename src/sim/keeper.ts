@@ -7,7 +7,7 @@ import { clamp, hyp } from './util.ts';
 export function keeperStep(m: Match, g: Player) {
   if (g.off || !(g.st === 'run')) return;
   const b = m.ball, d = m.dir[g.team], gx = -HL * d, own = m.owner();
-  const c = m.ctrl[g.team], human = m.teams[g.team].human;
+  const c = m.ctrl[g.team], human = m.teams[g.team].human && m.solo[g.team] < 0;
   if (own === g) {
     if (!(human && c.cur === g.id)) { g.tx = g.x + (b.held ? d * 0.5 : 0); g.tz = g.z; g.sprint = false; }
     // エリアの外へは手で持ち出せない
@@ -97,15 +97,15 @@ export function tryKeeper(m: Match): boolean {
     const shot = b.shotBy >= 0;
     const ok = shot ? 0.99 - stretch * (0.42 - 0.2 * a) - Math.max(0, v - 22) * (0.032 - 0.014 * a) - (b.y > 1.9 ? 0.12 : 0) : 0.97;
     g.contact = b.kickId;
-    if (m.rng.next() > ok) continue;
+    if (m.rng.next() > (b.sup ? 0.6 + 0.25 * a - stretch * 0.4 : ok)) continue; // 必殺シュートは止めにくい
     if (shot) {
       const st = m.p[b.shotBy], ts = m.teams[t].stats;
       if (st.team !== t) {
-        ts.saves++; m.teams[st.team].stats.onTarget++;
+        ts.saves++; m.stat(g).save++; m.gauge(t, 0.08); m.gauge(st.team, 0.1); m.teams[st.team].stats.onTarget++;
         m.events.push({ type: 'save', name: g.info.name });
       }
     }
-    const hold = m.rng.next() < (shot ? 0.95 - stretch * 0.6 - Math.max(0, v - 17) * 0.05 + a * 0.15 : 0.95 - stretch * 0.3);
+    const hold = !b.sup && m.rng.next() < m.wx.grip * (shot ? 0.95 - stretch * 0.6 - Math.max(0, v - 17) * 0.05 + a * 0.15 : 0.95 - stretch * 0.3);
     if (hold) {
       m.gain(g);
       if (dive && m.phase === 'play') m.setState(g, 'dive', 1.05), (g.t = 0.6);

@@ -60,24 +60,33 @@ export class Input {
     try { return [...(navigator.getGamepads?.() ?? [])].filter((g): g is Gamepad => !!g && g.connected); } catch { return []; }
   }
   hasPad() { return this.pads().length > 0; }
+  padCount() { return this.pads().length; }
 
   read(): Pad {
     const p = this.buttons();
     if (this.device === 'touch') this.touch?.apply(p);
     return p;
   }
-  private buttons(): Pad {
-    const p = emptyPad(), k = this.bind.key, on = (a: Action) => this.keys.has(k[a]);
+  /** 2人分。2台あれば1台ずつ、1台なら 1P はキーボードかタッチ、2P がそのパッド */
+  read2(): [Pad, Pad] {
+    const l = this.pads();
+    if (l.length > 1) return [this.buttons(l[0]), this.buttons(l[1], false)];
+    const a = this.buttons(null);
+    this.touch?.apply(a);
+    return [a, this.buttons(l[0] ?? null, false)];
+  }
+  /** keys は、キーボードを足すか */
+  private buttons(g: Gamepad | null = this.pads()[0] ?? null, keys = true): Pad {
+    const p = emptyPad(), k = this.bind.key, on = (a: Action) => keys && this.keys.has(k[a]);
     p.mx = +on('right') - +on('left'); p.mz = +on('down') - +on('up');
     for (const a of ['pass', 'shoot', 'through', 'long', 'dash', 'head'] as const) p[a] = on(a);
-    const g = this.pads()[0];
     if (g) {
       const b = this.bind.pad, pr = (a: Action) => !!g.buttons[b[a]]?.pressed;
       let ax = g.axes[0] ?? 0, ay = g.axes[1] ?? 0;
       if (Math.hypot(ax, ay) < 0.22) ax = ay = 0;
       ax += +pr('right') - +pr('left'); ay += +pr('down') - +pr('up');
-      if (ax || ay) { p.mx = ax; p.mz = ay; this.device = 'pad'; }
-      for (const a of ['pass', 'shoot', 'through', 'long', 'dash', 'head'] as const) if (pr(a)) { p[a] = true; this.device = 'pad'; }
+      if (ax || ay) { p.mx = ax; p.mz = ay; if (keys) this.device = 'pad'; }
+      for (const a of ['pass', 'shoot', 'through', 'long', 'dash', 'head'] as const) if (pr(a)) { p[a] = true; if (keys) this.device = 'pad'; }
     }
     const L = Math.hypot(p.mx, p.mz);
     if (L > 1) { p.mx /= L; p.mz /= L; }
@@ -93,12 +102,14 @@ export class Input {
       this.padHeld = now;
     }
     if (this.capture) return;
-    const s = this.buttons(), ui = new Set<UiAction>(), k = this.bind;
-    if (s.mz < -0.5) ui.add('up'); if (s.mz > 0.5) ui.add('down');
-    if (s.mx < -0.5) ui.add('left'); if (s.mx > 0.5) ui.add('right');
-    if (s.pass || this.keys.has('Enter')) ui.add('ok');
-    if (s.long || this.keys.has('Backspace')) ui.add('back');
-    if (this.keys.has(k.key.pause) || g?.buttons[k.pad.pause]?.pressed) ui.add('pause');
+    const all = this.pads(), ui = new Set<UiAction>(), k = this.bind;
+    for (const s of [this.buttons(), ...all.slice(1).map((q) => this.buttons(q, false))]) { // どちらのパッドでも選べる
+      if (s.mz < -0.5) ui.add('up'); if (s.mz > 0.5) ui.add('down');
+      if (s.mx < -0.5) ui.add('left'); if (s.mx > 0.5) ui.add('right');
+      if (s.pass || this.keys.has('Enter')) ui.add('ok');
+      if (s.long || this.keys.has('Backspace')) ui.add('back');
+    }
+    if (this.keys.has(k.key.pause) || all.some((q) => q.buttons[k.pad.pause]?.pressed)) ui.add('pause');
     this.repeat -= dt;
     for (const a of ui) {
       const dirKey = a === 'up' || a === 'down' || a === 'left' || a === 'right';

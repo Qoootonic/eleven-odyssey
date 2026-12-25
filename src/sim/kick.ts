@@ -1,4 +1,4 @@
-import { GOAL_H, GRAV, HL, HW, ROLL } from './const.ts';
+import { GOAL_H, GRAV, HL, HW } from './const.ts';
 import type { Match } from './match.ts';
 import type { Kick, Player } from './types.ts';
 import { angDiff, clamp, hyp } from './util.ts';
@@ -29,10 +29,10 @@ function loft(m: Match, tx: number, tz: number, time: number, ty = 0.3): [number
   const b = m.ball;
   return [(tx - b.x) / time, (ty - b.y + 0.5 * GRAV * time * time) / time, (tz - b.z) / time];
 }
-const roll = (d: number, va: number) => clamp(Math.sqrt(va * va + 2 * ROLL * d), 8, 30);
 
 export function performKick(m: Match, p: Player, k: Kick, head = false) {
-  const b = m.ball, d = m.dir[p.team], r = m.phase === 'ready' ? m.restart : null;
+  const b = m.ball, d = m.dir[p.team], r = m.phase === 'ready' ? m.restart : null, R = b.roll;
+  const roll = (len: number, va: number) => clamp(Math.sqrt(va * va + 2 * R * len), 8, 30);
   const thr = r?.type === 'throwin';
   const err = m.teams[p.team].human ? 0.8 : m.teams[p.team].skill.err;
   const pas = m.attr(p, 'pas'), pr = r ? 0 : m.pressure(p);
@@ -52,7 +52,7 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
   m.lastPassBy = head || thr ? -1 : p.id;
   p.cool = 0.32;
 
-  if (k.kind === 'shot') { shot(m, p, k, head, r?.type === 'penalty', r?.type === 'freekick'); return; }
+  if (k.kind === 'shot') { if (k.sup) superShot(m, p, k); else shot(m, p, k, head, r?.type === 'penalty', r?.type === 'freekick'); return; }
   const st = m.teams[p.team].stats;
   let { kind } = k;
   if (kind === 'clear') {
@@ -86,7 +86,7 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
     const D = hyp(tx - b.x, tz - b.z);
     if (k.c > 0.72 || D > 34) [vx, vy, vz] = loft(m, tx, tz, Math.max(run, 0.9 + D * 0.02));
     else {
-      const v = clamp(D / run + (ROLL * run) / 2, 9, 27);
+      const v = clamp(D / run + (R * run) / 2, 9, 27);
       vx = ((tx - b.x) / D) * v; vz = ((tz - b.z) / D) * v;
     }
     q.run = 1.4;
@@ -97,7 +97,7 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
     for (let i = 0; i < 3; i++) {
       const D = hyp(tx - b.x, tz - b.z);
       if (kind === 'long' || thr) T = thr ? 0.35 + D * 0.04 : 0.85 + D * 0.026;
-      else { const v = roll(D, va); T = (v - Math.sqrt(Math.max(0, v * v - 2 * ROLL * D))) / ROLL; }
+      else { const v = roll(D, va); T = (v - Math.sqrt(Math.max(0, v * v - 2 * R * D))) / R; }
       const f = kind === 'long' ? 0.85 : 0.75;
       tx = clamp(q.x + q.vx * T * f, -HL + 1, HL - 1); tz = clamp(q.z + q.vz * T * f, -HW + 1, HW - 1);
     }
@@ -113,7 +113,7 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
   }
   // 誤差
   const back = Math.abs(angDiff(Math.atan2(vz, vx), p.face)) > 1.9 ? 1.35 : 1;
-  const e = m.rng.gauss() * (0.018 + (1 - pas) * 0.055) * err * pressed * back * (head ? 1.8 : 1) * (kind === 'long' ? 0.8 : 1);
+  const e = m.rng.gauss() * (0.018 + (1 - pas) * 0.055) * err * pressed * back * m.wx.err * (head ? 1.8 : 1) * (kind === 'long' ? 0.8 : 1);
   const s = 1 + m.rng.gauss() * (0.02 + (1 - pas) * 0.05) * err;
   const ca = Math.cos(e), sa = Math.sin(e);
   if (!r) p.face = Math.atan2(vz, vx);
@@ -121,7 +121,7 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
   st.passes++;
   if (!q) st.passOk += 0;
   m.pass = { from: p.id, to, team: p.team, kind, x: tx, z: tz, t: 0 };
-  if (q && m.teams[p.team].human) { m.ctrl[p.team].cur = q.id; m.ctrl[p.team].swCool = 0.35; }
+  if (q && m.teams[p.team].human) { m.setCur(p.team, q.id); m.ctrl[p.team].swCool = 0.35; }
   m.events.push({ type: 'kick', power: thr ? 0 : kind === 'long' ? 0.7 : 0.4 });
 }
 
@@ -157,9 +157,25 @@ function shot(m: Match, p: Player, k: Kick, head: boolean, pk: boolean, fk: bool
   m.release(p, vx, vy, vz);
   b.az = cv; b.shotBy = p.id;
   m.pass = null;
-  m.teams[p.team].stats.shots++;
+  m.teams[p.team].stats.shots++; m.stat(p).shot++;
   const g = m.p[m.teams[1 - p.team].gk];
   g.react = -1;
   if (pk) g.think = -9; // PKはGKの読みを別に決める
+  m.events.push({ type: 'kick', power: 1 });
+}
+
+/** 必殺シュート。種類ごとに軌道が違う：1 高めへ一直線、2 落ちる球、3 低い弾丸、4 大きく曲がる球 */
+function superShot(m: Match, p: Player, k: Kick) {
+  const b = m.ball, d = m.dir[p.team], gx = HL * d, D = hyp(gx - b.x, b.z), a = m.attr(p, 'sht'), mv = k.sup!;
+  const err = m.teams[p.team].human ? 0.8 : m.teams[p.team].skill.err, sg = (0.16 + (1 - a) * 0.3) * (0.6 + D / 40) * err;
+  const z = clamp((k.aimZ ?? 0) * 3 + m.rng.gauss() * sg, -4.2, 4.2), y = Math.max(0.1, [1.95, 0.9, 0.3, 1.5][mv - 1] + m.rng.gauss() * sg * 0.5);
+  const v = 33 + 6 * a, T = (D / v) * [1, 1.2, 0.95, 1.2][mv - 1], cv = mv === 4 ? 30 * Math.sign(z - b.z || 1) : 0;
+  const vx = (gx - b.x) / T, vz = (z - b.z) / T - (cv * T) / 2, vy = (y - b.y + 0.5 * GRAV * T * T) / T;
+  p.face = Math.atan2(vz, vx);
+  m.release(p, vx, vy, vz);
+  b.az = cv; b.shotBy = p.id; b.sup = mv;
+  m.pass = null;
+  m.teams[p.team].stats.shots++; m.stat(p).shot++;
+  m.p[m.teams[1 - p.team].gk].react = -1;
   m.events.push({ type: 'kick', power: 1 });
 }

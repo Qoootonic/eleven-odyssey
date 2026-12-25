@@ -22,7 +22,7 @@ export function afterMatch(m: Match): Shootout {
     at.forEach((p, i) => { if (p.off) off.push(t * 11 + i); });
     return { ...ts.data, formation: ts.formation, lineup: at.map((p) => p.info.no) };
   }) as MatchOpts['teams'];
-  return new Shootout({ ...m.opts, teams, extra: false, seed: m.rng.s }, off);
+  return new Shootout({ ...m.opts, teams, extra: false, solo: undefined, seed: m.rng.s }, off);
 }
 export const freezePk = (s: Shootout) => JSON.stringify({ ...s, m: freeze(s.m) });
 export function thawPk(t: string): Shootout {

@@ -151,7 +151,14 @@ export class PlayersView {
         o.arm = [2.95 * e, 2.95 * e]; o.abd = [0.1, 0.1]; o.elbow = [0.1, 0.1]; o.leg = [0.25, -0.2]; o.knee = [0.5, 0.35];
         break;
       }
-      case 'celebrate': o.arm = [2.7 + Math.sin(time * 9 + i) * 0.25, 2.7 - Math.sin(time * 9 + i) * 0.25]; o.abd = [0.45, 0.45]; o.elbow = [0.15, 0.15]; if (sp < 1) o.hip += Math.abs(Math.sin(time * 7 + i)) * 0.22; break;
+      case 'celebrate':
+        if (p.id === m.scorer && m.goals.length) { // 得点者の喜び方は、選手と得点ごとに変わる
+          const k = (p.info.no + m.goals.length) % 4;
+          if (k === 1) { o.arm = [0.1, 0.1]; o.abd = [1.5, 1.5]; o.elbow = [0.05, 0.05]; o.roll = Math.sin(time * 3) * 0.3; o.pitch = 0.3; break; } // 飛行機
+          if (k === 2 && sp < 4) { o.hip = 0.5; o.leg = [0.15, 0.15]; o.knee = [1.75, 1.75]; o.pitch = -0.25; o.arm = [0.9, 0.9]; o.abd = [1.1, 1.1]; o.elbow = [0.7, 0.7]; o.head = -0.3; break; } // ひざ立ち
+          if (k === 3) { o.arm = [2.6 + Math.sin(time * 12) * 0.5, -0.4]; o.abd = [0.15, 0.7]; o.elbow = [0.5, 1.6]; if (sp < 1) o.hip += Math.abs(Math.sin(time * 6)) * 0.3; break; } // こぶしを突き上げる
+        }
+        o.arm = [2.7 + Math.sin(time * 9 + i) * 0.25, 2.7 - Math.sin(time * 9 + i) * 0.25]; o.abd = [0.45, 0.45]; o.elbow = [0.15, 0.15]; if (sp < 1) o.hip += Math.abs(Math.sin(time * 7 + i)) * 0.22; break;
       case 'dejected': o.head = 0.55; o.pitch = 0.16; o.arm = [0.25, 0.25]; o.abd = [0.55, 0.55]; o.elbow = [1.5, 1.5]; break;
       default:
         if (m.heading(p)) { const n = Math.abs(Math.sin(m.ball.headT * 7.5)); o.pitch = 0.1; o.head = -0.35 + (1 - n) * 0.35; o.abd = [0.95, 0.95]; o.elbow = [0.7, 0.7]; }

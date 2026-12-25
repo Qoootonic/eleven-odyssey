@@ -20,6 +20,9 @@ export class Touch {
   el: HTMLElement;
   /** 自分のチームが攻めているか（毎フレーム更新） */
   attack = true;
+  /** 必殺シュートを打てるか、1人だけを操作していて味方がボールを持っているか */
+  power = false;
+  call = false;
   private stick: Stick | null = null;
   private gest: Gesture | null = null;
   private btns = new Map<number, Face>();
@@ -141,7 +144,7 @@ export class Touch {
     if (this.el.hidden) return;
     this.el.classList.toggle('edit', editing);
     const mode = editing ? 'pad' : settings.touch, u = this.unit();
-    const key = [mode, attack, stage.w, stage.h, settings.size, settings.opacity, editing, JSON.stringify(settings.pos)].join();
+    const key = [mode, attack, this.power, this.call, stage.w, stage.h, settings.size, settings.opacity, editing, JSON.stringify(settings.pos)].join();
     if (key !== this.key) {
       this.key = key;
       const at = (x: number, y: number, s: number) => `left:${x - s / 2}px;top:${y - s / 2}px;width:${s}px;height:${s}px`;
@@ -149,11 +152,11 @@ export class Touch {
       if (mode === 'pad') {
         const [sx, sy] = this.center('stick'), [bx, by] = this.center('btns'), [dx, dy] = this.center('dash');
         this.el.innerHTML = `${pause}<div class="t-base" style="${at(sx, sy, u * 2.5)}"></div><div class="t-knob" style="${at(sx, sy, u * 1.15)}"></div>
-          ${FACES.map((f) => `<div class="t-btn t-${f.id}" data-f="${f.id}" style="${at(bx + f.at[0] * u * 0.98, by + f.at[1] * u * 0.98, u * 1.12)}">${attack ? f.att : f.def}</div>`).join('')}
+          ${FACES.map((f) => `<div class="t-btn t-${f.id} ${f.id === 'shoot' && attack && this.power ? 't-super' : ''}" data-f="${f.id}" style="${at(bx + f.at[0] * u * 0.98, by + f.at[1] * u * 0.98, u * 1.12)}">${this.call && f.id !== 'shoot' ? '呼ぶ' : attack ? (f.id === 'shoot' && this.power ? '必殺' : f.att) : f.def}</div>`).join('')}
           <div class="t-btn t-dash" data-f="dash" style="${at(dx, dy, u)}">ダッシュ</div>${attack || editing ? `<div class="t-btn t-head" data-f="head" style="${at(dx - u * 1.12, dy, u)}">ヘッド</div>` : ''}`;
       } else {
-        this.el.innerHTML = `${pause}<div class="t-base" hidden></div><div class="t-knob" hidden></div>${attack ? '' : '<div class="t-gk">GK前へ</div>'}
-          <div class="t-hint">${attack ? 'タップ：パス<br>長押し：シュート<br>上フリック：スルーパス<br>横フリック：ロングパス<br>下フリック：ヘディングダッシュ' : 'タップ：選手切替<br>長押し：体を寄せる<br>フリック：スライディング'}</div>`;
+        this.el.innerHTML = `${pause}<div class="t-base" hidden></div><div class="t-knob" hidden></div>${attack || this.call ? '' : '<div class="t-gk">GK前へ</div>'}
+          <div class="t-hint">${this.power ? '<b>最大まで長押し：必殺シュート</b>' : this.call ? 'タップ：パスを呼ぶ' : attack ? 'タップ：パス<br>長押し：シュート<br>上フリック：スルーパス<br>横フリック：ロングパス<br>下フリック：ヘディングダッシュ' : 'タップ：選手切替<br>長押し：体を寄せる<br>フリック：スライディング'}</div>`;
       }
       this.el.style.setProperty('--o', String(settings.opacity));
     }

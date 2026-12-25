@@ -79,6 +79,8 @@ function sweep(path: PathP[], prof: [number, number][], lift: (p: PathP) => numb
   return g;
 }
 
+/** 芝に積もる雪（0〜1） */
+export const turfSnow = { value: 0 };
 function turf(v: Venue, id: GrassId) {
   // トラックの内側、または客席の手前まで
   const hx = v.track ? 66 : HL + 6.5, hz = v.track ? 42 : HW + 5.6, r = v.track ? 32 : 2;
@@ -121,15 +123,15 @@ function turf(v: Venue, id: GrassId) {
   const mat = new THREE.MeshLambertMaterial({ map: tex });
   mat.addEventListener('dispose', () => fine.dispose());
   mat.onBeforeCompile = (s) => {
-    s.uniforms.fine = { value: fine };
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D fine;')
-      .replace('#include <map_fragment>', `#include <map_fragment>\nvec2 gp = vMapUv * vec2(${(hx * 2).toFixed(1)}, ${(hz * 2).toFixed(1)});\nfloat blade = texture2D(fine, gp / 3.1).r, tuft = texture2D(fine, vec2(gp.y, -gp.x) / 17.0).r;\ndiffuseColor.rgb *= (0.55 + 0.9 * blade) * (0.72 + 0.56 * tuft);`);
+    s.uniforms.fine = { value: fine }; s.uniforms.snow = turfSnow;
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D fine; uniform float snow;')
+      .replace('#include <map_fragment>', `#include <map_fragment>\nvec2 gp = vMapUv * vec2(${(hx * 2).toFixed(1)}, ${(hz * 2).toFixed(1)});\nfloat blade = texture2D(fine, gp / 3.1).r, tuft = texture2D(fine, vec2(gp.y, -gp.x) / 17.0).r;\ndiffuseColor.rgb *= (0.55 + 0.9 * blade) * (0.72 + 0.56 * tuft);\nfloat sn = texture2D(fine, gp / 41.0).r * 0.6 + tuft * 0.4;\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.94, 1.0) * (0.75 + 0.4 * blade), snow * (0.3 + 0.45 * smoothstep(0.42, 0.58, sn)));`);
   };
   const sh = new THREE.Shape(loop(hx, hz, r).slice(0, -1).map((p) => new THREE.Vector2(p.x, -p.z)));
   const geo = new THREE.ShapeGeometry(sh), p = geo.attributes.position, uv = geo.attributes.uv;
   for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / (hx * 2) + 0.5, p.getY(i) / (hz * 2) + 0.5);
   const m = new THREE.Mesh(geo, mat);
-  m.rotation.x = -Math.PI / 2; m.receiveShadow = true;
+  m.rotation.x = -Math.PI / 2; m.receiveShadow = true; m.name = 'turf';
   return m;
 }
 
@@ -224,7 +226,12 @@ function lively(m: THREE.MeshLambertMaterial) {
 function supporters(v: Venue, flags: string[], people: { x: number; y: number; z: number; ry: number }[]) {
   const g = new THREE.Group(), t = v.tiers[0], slope = Math.atan2(t.rise, t.run), mt = new THREE.Matrix4();
   flags.forEach((url, k) => {
-    const map = new THREE.TextureLoader().load(url);
+    // 寸法を持たないSVGは、そのまま渡すと黒くなる環境があるので、一度描いてから貼る
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 384;
+    const map = new THREE.CanvasTexture(cv), im = new Image(), q = cv.getContext('2d')!;
+    q.fillStyle = '#dfe5ee'; q.fillRect(0, 0, 512, 384);
+    im.onload = () => { q.drawImage(im, 0, 0, 512, 384); map.needsUpdate = true; };
+    im.src = url;
     map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
     // 一番下の段の斜面に沿わせて、頭の上に広げる
     const h = Math.min(8.4, (t.rows - 1.5) * Math.hypot(t.run, t.rise)), d = t.d + (t.rows / 2) * t.run;
@@ -313,8 +320,10 @@ function surroundings(v: Venue, cols: string[], flags: string[]) {
 
   if (v.roof) { // 中央が高い屋根と、縁の骨組み
     const H = topY + 6.5, lift = (p: PathP) => (p.nz < -0.5 ? 3.5 * Math.max(0, 1 - (p.x / v.hx) ** 2) : 0), inn = last.d - 3;
-    add(sweep(bowl, [[inn, H + 2.6], [back + 1.5, H + 0.6], [back + 1.5, H]], lift), new THREE.MeshBasicMaterial({ color: '#cfd7e2', side: THREE.DoubleSide }));
-    add(sweep(bowl, [[inn + 0.6, H - 0.2], [back + 1.4, H - 0.2]], lift), new THREE.MeshBasicMaterial({ color: '#5d6a80', side: THREE.DoubleSide }));
+    const roof = (prof: [number, number][], color: string, name = 'roof') => { const o = add(sweep(bowl, prof, lift), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })); o.name = name; o.userData.color = color; };
+    roof([[inn, H + 2.6], [back + 1.5, H + 0.6], [back + 1.5, H]], '#cfd7e2');
+    roof([[inn + 0.6, H - 0.2], [back + 1.4, H - 0.2]], '#5d6a80');
+    roof([[inn - 0.1, H - 1], [inn - 0.1, H - 0.45]], '#fffdf0', 'lamp'); // 屋根の先の照明
     const tr = canvasTex(128, 128, (q) => { q.strokeStyle = '#fff'; q.lineWidth = 9; q.strokeRect(0, 4, 128, 120); q.beginPath(); q.moveTo(0, 124); q.lineTo(64, 4); q.lineTo(128, 124); q.stroke(); });
     tr.wrapS = tr.wrapT = THREE.RepeatWrapping;
     add(sweep(bowl, [[inn, H - 0.4], [inn, H + 2.6]], lift, 3), new THREE.MeshLambertMaterial({ map: tr, alphaTest: 0.4, side: THREE.DoubleSide }));
@@ -322,7 +331,7 @@ function surroundings(v: Venue, cols: string[], flags: string[]) {
   } else for (const x of [-44, 44]) { // 照明塔
     const z = -v.hz - back - 5;
     const pole = add(new THREE.CylinderGeometry(0.3, 0.5, 26, 8), lam('#d5dbe3')); pole.position.set(x, 13, z);
-    const lamp = add(new THREE.BoxGeometry(7, 3.4, 0.7), lam('#f6f8fb')); lamp.position.set(x, 27, z);
+    const lamp = add(new THREE.BoxGeometry(7, 3.4, 0.7), new THREE.MeshBasicMaterial({ color: '#f6f8fb' })); lamp.name = 'lamp'; lamp.position.set(x, 27, z);
   }
   if (v.roof) { // 手前の屋根がピッチの隅に落とす影。影だけを作る見えない板
     const sh = new THREE.Shape(), h = 35, ex = SUN[0] * (h / SUN[1]), ez = SUN[2] * (h / SUN[1]);
@@ -330,7 +339,7 @@ function surroundings(v: Venue, cols: string[], flags: string[]) {
     for (let x = -90; x <= 24; x += 6) sh.lineTo(x, -(17 + 21 * ((x + 60) / 70) ** 2 * Math.sign(x + 60) * (x < -60 ? 0 : 1)));
     sh.lineTo(24, -70);
     const m = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }));
-    m.position.set(ex, h, ez); m.castShadow = true; g.add(m);
+    m.position.set(ex, h, ez); m.castShadow = true; m.name = 'shade'; g.add(m);
   }
   if (v.trees) {
     const n = 230, crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), lam('#ffffff', THREE.FrontSide), n);
@@ -340,7 +349,7 @@ function surroundings(v: Venue, cols: string[], flags: string[]) {
       mt.makeScale(q, q * 1.25, q).setPosition(p.x + p.nx * d + hash(i * 9) * 5 - 2.5, q * 0.95, p.z + p.nz * d);
       crown.setMatrixAt(i, mt); crown.setColorAt(i, c.set(['#3f7a35', '#548c3b', '#2f6535', '#6d9a42'][i % 4]).multiplyScalar(0.85 + hash(i * 3) * 0.3));
     }
-    g.add(crown);
+    crown.name = 'dark'; g.add(crown);
   }
   if (v.track) { // 8レーン
     const lane = loop(66, 42, 32), w = 1.22;
@@ -369,7 +378,7 @@ function surroundings(v: Venue, cols: string[], flags: string[]) {
   board(v.track ? 81 : 108, 0, -HW - 5, 0);
   for (const s of [-1, 1]) for (const q of [-1, 1]) board(e, s * (HL + 5.5), q * (e / 2 + 6), -s * Math.PI / 2);
   // 外周の地面
-  const gr = add(new THREE.PlaneGeometry(420, 340).rotateX(-Math.PI / 2), lam(v.ground), -0.06); gr.receiveShadow = true;
+  const gr = add(new THREE.PlaneGeometry(420, 340).rotateX(-Math.PI / 2), lam(v.ground), -0.06); gr.name = 'dark'; gr.userData.color = v.ground; gr.receiveShadow = true;
   return g;
 }
 

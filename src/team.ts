@@ -1,4 +1,5 @@
-import { TEAMS } from './data/teams/index.ts';
+import { grown } from './custom.ts';
+import { ALL } from './data/teams/index.ts';
 import { fitness, FORMATIONS, reassign } from './sim/formations.ts';
 import { DEFAULT_TACTICS, type PlayerData, type Pos, type Tactics, type TeamData } from './sim/types.ts';
 
@@ -22,7 +23,7 @@ export function validPlan(t: TeamData, p: Plan | undefined): p is Plan {
 export const planOf = (t: TeamData): Plan => { const p = plans[t.id]; return validPlan(t, p) ? structuredClone(p) : defaultPlan(t); };
 export function setPlan(t: TeamData, p: Plan | null) { if (p) plans[t.id] = structuredClone(p); else delete plans[t.id]; save(); }
 /** 試合に渡すチーム。own なら自分の編成を使う */
-export const teamFor = (i: number, own: boolean): TeamData => (own ? { ...TEAMS[i], ...planOf(TEAMS[i]) } : TEAMS[i]);
+export const teamFor = (i: number, own: boolean): TeamData => (own ? { ...grown(ALL[i]), ...planOf(ALL[i]) } : ALL[i]);
 
 export function changeFormation(t: TeamData, p: Plan, name: string): Plan {
   const pos = p.lineup.map((n) => t.players.find((q) => q.no === n)!.pos), r = reassign(FORMATIONS[p.formation], FORMATIONS[name], pos), lineup = [...p.lineup];

@@ -1,0 +1,210 @@
+import { describe, expect, it } from 'vitest';
+import { TEAMS } from '../src/data/teams/index.ts';
+import { FORMATIONS } from '../src/sim/formations.ts';
+import { BOX_D, CHARGE_TIME, CIRCLE, DT, HL, HW } from '../src/sim/const.ts';
+import { performKick } from '../src/sim/kick.ts';
+import { Match } from '../src/sim/match.ts';
+import { emptyPad, type MatchEvent, type Pad, type TeamId } from '../src/sim/types.ts';
+
+const mk = (human = false, seed = 1, half = 5) => new Match({ teams: [TEAMS[0], TEAMS[1]], halfMinutes: half, humans: [human, false], seed });
+const pad = (o: Partial<Pad>): Pad => ({ ...emptyPad(), ...o });
+/** プレー中の状態を作り、全員を遠ざけておく */
+function open(m: Match) {
+  m.phase = 'play'; m.restart = null; m.ball.owner = -1;
+  m.p.forEach((p, i) => { p.x = -30 + (i % 11) * 2; p.z = p.team ? -30 : 30; p.cool = 0; });
+  return m;
+}
+function give(m: Match, id: number, x: number, z: number) {
+  const p = m.p[id];
+  p.x = p.ox = x; p.z = p.oz = z; m.ball.x = m.ball.ox = x; m.ball.z = m.ball.oz = z; m.ball.y = 0;
+  m.ball.owner = id; m.ball.lastTouch = id; m.ball.lastTeam = p.team; m.poss = p.team;
+  return p;
+}
+const has = (m: Match, f: (e: MatchEvent) => boolean) => m.events.some(f);
+
+describe('チームデータ', () => {
+  it('先発が陣形の枠と一致し、能力値が範囲内', () => {
+    for (const t of TEAMS) {
+      expect(FORMATIONS[t.formation]).toHaveLength(11);
+      expect(new Set(t.lineup).size).toBe(11);
+      expect(new Set(t.players.map((p) => p.no)).size).toBe(t.players.length);
+      t.lineup.forEach((n) => expect(t.players.some((p) => p.no === n)).toBe(true));
+      expect(t.players.find((p) => p.no === t.lineup[0])!.pos).toBe('GK');
+      for (const p of t.players) for (const k of ['spd', 'sht', 'pas', 'def', 'sta'] as const) expect(p[k] >= 1 && p[k] <= 99).toBe(true);
+    }
+  });
+});
+
+describe('ルール', () => {
+  it('オフサイドの位置の味方が触ると相手の間接FK', () => {
+    const m = open(mk());
+    const a = give(m, 8, 10, 0), f = m.p[10];
+    f.x = 35; f.z = 5; m.p[11].x = 50; m.p[11].z = 0;
+    performKick(m, a, { kind: 'pass', c: 0.5, dx: 1, dz: 0, t: 0, target: 10 });
+    expect(m.offside).toContain(10);
+    m.gain(f);
+    expect(has(m, (e) => e.type === 'offside')).toBe(true);
+    expect(m.next).toMatchObject({ type: 'freekick', team: 1, indirect: true });
+  });
+  it('最終ラインより手前、またはスローインならオフサイドではない', () => {
+    const m = open(mk());
+    const a = give(m, 8, 10, 0);
+    m.p[10].x = 30; m.p[12].x = 40; m.p[11].x = 50;
+    performKick(m, a, { kind: 'pass', c: 0.5, dx: 1, dz: 0, t: 0, target: 10 });
+    expect(m.offside).not.toContain(10);
+    const n = mk();
+    n.setup({ type: 'throwin', team: 0, x: 20, z: HW, indirect: false, taker: -1 });
+    n.p[10].x = 45;
+    performKick(n, n.p[n.ball.owner], { kind: 'pass', c: 0.5, dx: 1, dz: -1, t: 0 });
+    expect(n.offside).toHaveLength(0);
+  });
+  it.each([
+    ['守備側が出すとCK', 1, 'corner', 0], ['攻撃側が出すとゴールキック', 0, 'goalkick', 1],
+  ] as const)('%s', (_, last, type, team) => {
+    const m = open(mk());
+    Object.assign(m.ball, { x: HL + 0.5, ox: HL - 0.2, z: 12, oz: 12, lastTeam: last as TeamId, lastTouch: last * 11 + 5 });
+    m.checkOut();
+    expect(m.next).toMatchObject({ type, team });
+  });
+  it('タッチラインを割ると相手のスローイン', () => {
+    const m = open(mk());
+    Object.assign(m.ball, { x: 3, z: HW + 0.4, lastTeam: 0, lastTouch: 5 });
+    m.checkOut();
+    expect(m.next).toMatchObject({ type: 'throwin', team: 1 });
+  });
+  it('間接FKとスローインの直接ゴールは無効、普通のゴールは有効', () => {
+    for (const [nd, ok] of [[0, false], [-1, true]] as const) {
+      const m = open(mk());
+      Object.assign(m.ball, { x: HL + 0.5, ox: HL - 0.2, z: 1, oz: 1, y: 1, oy: 1, lastTeam: 0, lastTouch: 8 });
+      m.noDirect = nd;
+      m.checkOut();
+      expect(m.teams[0].stats.goals).toBe(ok ? 1 : 0);
+      if (!ok) expect(m.next!.type).toBe('goalkick');
+    }
+  });
+  it('エリア内のファウルはPK、エリア外はFK', () => {
+    for (const [x, type] of [[HL - 8, 'penalty'], [HL - BOX_D - 8, 'freekick']] as const) {
+      const m = open(mk());
+      const on = give(m, 10, x, 3);
+      m.foul(m.p[14], on, 0.2);
+      expect(m.next).toMatchObject({ type, team: 0 });
+    }
+  });
+  it('警告2枚で退場し、10人で続く。GKの退場では代わりがゴールに入る', () => {
+    const m = open(mk());
+    m.card(m.p[15], 'yellow'); m.card(m.p[15], 'yellow');
+    expect(m.p[15].off).toBe(true);
+    expect(m.teams[1].stats.red).toBe(1);
+    m.card(m.p[11], 'red'); m.clock = 600;
+    m.kickoff(0);
+    expect(m.mates(1)).toHaveLength(9);
+    const g = m.p[m.teams[1].gk];
+    expect(g.off).toBe(false);
+    expect(g.info.pos).toBe('GK');
+    expect(Math.abs(g.x)).toBeGreaterThan(45);
+  });
+  it('交代は5人まで', () => {
+    const m = mk(true);
+    m.teams[0].pending = m.teams[0].bench.slice(0, 7).map((q, i) => ({ out: i + 1, in: q.no }));
+    m.applySubs();
+    expect(m.teams[0].subs).toBe(5);
+  });
+  it('FKとCKで相手は9.15m離れる', () => {
+    for (const r of [{ type: 'freekick', x: 30, z: 8 }, { type: 'corner', x: HL - 0.3, z: HW - 0.3 }, { type: 'freekick', x: -20, z: 0 }] as const) {
+      const m = mk();
+      m.setup({ ...r, team: 0, indirect: false, taker: -1 });
+      for (const p of m.mates(1)) if (!m.isGK(p)) expect(Math.hypot(p.x - r.x, p.z - r.z)).toBeGreaterThan(CIRCLE - 1.2);
+    }
+  });
+});
+
+describe('時間', () => {
+  it.each([3, 5, 7, 10])('前後半%i分の設定が、画面の45分になる', (h) => {
+    const m = mk(false, 3, h);
+    m.phase = 'dead'; m.phaseT = -1e9; m.next = { type: 'throwin', team: 0, x: 0, z: HW, indirect: false, taker: -1 };
+    for (let i = 0; i < h * 60 * 60; i++) m.runClock();
+    expect(m.clock / 60).toBeCloseTo(45, 1);
+  });
+});
+
+describe('人の操作', () => {
+  const run = (m: Match, n: number, p: Pad) => { for (let i = 0; i < n; i++) m.step([p, null]); };
+  it('スティックの方向へ動き、ダッシュの方が速い', () => {
+    const go = (dash: boolean) => { const m = open(mk(true)); give(m, 8, -20, 0); run(m, 60, pad({ mx: 1, dash })); return m.p[8].x; };
+    expect(go(false)).toBeGreaterThan(-16);
+    expect(go(true)).toBeGreaterThan(go(false) + 0.8);
+  });
+  it('長押しするほどシュートが強い', () => {
+    const v = (hold: number) => {
+      const m = open(mk(true)); give(m, 8, 32, 0);
+      run(m, Math.round(hold / DT), pad({ mx: 1, shoot: true }));
+      let top = 0;
+      for (let i = 0; i < 20; i++) { m.step([pad({ mx: 1 }), null]); top = Math.max(top, Math.hypot(m.ball.vx, m.ball.vz)); }
+      expect(m.teams[0].stats.shots).toBe(1);
+      return top;
+    };
+    expect(v(CHARGE_TIME)).toBeGreaterThan(v(0.05) + 6);
+  });
+  it('パスは向けた方向の味方に渡り、操作も移る', () => {
+    const m = open(mk(true)); give(m, 8, -10, 0);
+    m.p[9].x = 4; m.p[9].z = 6; m.p[13].x = 30;  m.p[11].x = 50;
+    run(m, 5, pad({ mx: 0.9, mz: 0.4, pass: true })); run(m, 90, pad({}));
+    expect(m.ctrl[0].cur).toBe(9);
+    expect(m.teams[0].stats.passOk).toBe(1);
+  });
+  it('守備中はパスボタンで選手が切り替わり、シュートボタンで滑る', () => {
+    const m = open(mk(true)); give(m, 20, -10, 0);
+    m.p[5].x = -14; m.p[5].z = 1; m.p[6].x = -16; m.p[6].z = -3; m.ctrl[0].cur = 5;
+    run(m, 1, pad({ pass: true }));
+    expect(m.ctrl[0].cur).not.toBe(5);
+    run(m, 1, pad({})); run(m, 1, pad({ mx: 1, shoot: true }));
+    expect(m.p[m.ctrl[0].cur].st).toBe('slide');
+  });
+  it('GKが持ったまま何もしなくても、自動でボールを放す', () => {
+    const m = open(mk(true)); const g = give(m, 0, -HL + 4, 0); m.ball.held = true;
+    run(m, 60 * 9, pad({}));
+    expect(m.ball.owner === g.id && m.ball.held).toBe(false);
+  });
+  it('スティックを前に倒したままでも、受け手はパスを受けに行く', () => {
+    const m = open(mk(true)); give(m, 8, -10, 0);
+    m.p[9].x = 6; m.p[9].z = 0; m.p[13].x = 30; m.p[11].x = 50;
+    run(m, 5, pad({ mx: 1, dash: true, pass: true })); run(m, 80, pad({ mx: 1, dash: true }));
+    expect(m.teams[0].stats.passOk).toBe(1);
+  });
+  it('キックオフから操作して試合を始められる', () => {
+    const m = mk(true);
+    run(m, 30, pad({})); run(m, 5, pad({ pass: true })); run(m, 20, pad({}));
+    expect(m.phase).toBe('play');
+  });
+});
+
+describe('こぼれ球', () => {
+  it('一度触り損ねた選手でも、止まったボールは拾える', () => {
+    const m = open(mk()); const p = m.p[5];
+    p.x = m.ball.x = 0; p.z = m.ball.z = 0; p.contact = m.ball.kickId;
+    m.contacts();
+    expect(m.ball.owner).toBe(5);
+  });
+});
+
+describe('通し', () => {
+  it.each([11, 12, 13, 14])('CPU同士が最後まで正しく進む（種%i）', (seed) => {
+    const m = mk(false, seed);
+    let n = 0, still = 0;
+    while (m.phase !== 'fulltime' && n++ < 60 * 60 * 14) {
+      m.step([null, null]);
+      if (m.phase === 'halftime') m.startSecondHalf();
+      m.events.length = 0;
+      still = m.phase === 'play' && Math.hypot(m.ball.x - m.ball.ox, m.ball.z - m.ball.oz) < 0.01 ? still + 1 : 0;
+      expect(still).toBeLessThan(60 * 5);
+      if (!Number.isFinite(m.ball.x + m.ball.y + m.ball.z)) throw new Error('ボールの位置が壊れた');
+      if (n % 30 === 0) for (const p of m.p) if (!Number.isFinite(p.x + p.z)) throw new Error('選手の位置が壊れた');
+    }
+    expect(m.phase).toBe('fulltime');
+    expect(m.goals).toHaveLength(m.teams[0].stats.goals + m.teams[1].stats.goals);
+  });
+  it('同じ種なら同じ結果になる', () => {
+    const go = () => { const m = mk(false, 99); for (let i = 0; i < 9000; i++) m.step([null, null]); return [m.ball.x, m.rng.s, m.p[7].z]; };
+    expect(go()).toEqual(go());
+  });
+});

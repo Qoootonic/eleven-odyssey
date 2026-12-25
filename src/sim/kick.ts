@@ -1,0 +1,165 @@
+import { GOAL_H, GRAV, HL, HW, ROLL } from './const.ts';
+import type { Match } from './match.ts';
+import type { Kick, Player } from './types.ts';
+import { angDiff, clamp, hyp } from './util.ts';
+
+/** スティックの方向と強さから、いちばん自然な受け手を選ぶ */
+export function pickTarget(m: Match, p: Player, dx: number, dz: number, want: number, maxAng: number, deep: boolean): number {
+  const a = Math.atan2(dz, dx), d = m.dir[p.team], line = m.offsideLine(p.team);
+  let best = -1, bs = -1e9;
+  for (const q of m.mates(p.team)) {
+    if (q === p) continue;
+    const gk = m.isGK(q);
+    const lead = deep ? 6 * d : 0;
+    const x = q.x + q.vx * 0.3 + lead - p.x, z = q.z + q.vz * 0.3 - p.z, dist = hyp(x, z);
+    if (dist < 2) continue;
+    const da = Math.abs(angDiff(Math.atan2(z, x), a));
+    if (da > maxAng) continue;
+    let s = -((da / 0.42) ** 2) - ((dist - want) / 22) ** 2 * (dist > want ? 1 : 0.55);
+    s += Math.min(1, m.nearest(p.team === 0 ? 1 : 0, q.x, q.z)[1] / 6) * 0.35;
+    if (q.x * d > line + 0.3) s -= 0.5;
+    if (gk) s -= 1.6;
+    if (s > bs) (bs = s), (best = q.id);
+  }
+  return best;
+}
+
+/** (tx,tz) へ time 秒で落ちる浮き球 */
+function loft(m: Match, tx: number, tz: number, time: number, ty = 0.3): [number, number, number] {
+  const b = m.ball;
+  return [(tx - b.x) / time, (ty - b.y + 0.5 * GRAV * time * time) / time, (tz - b.z) / time];
+}
+const roll = (d: number, va: number) => clamp(Math.sqrt(va * va + 2 * ROLL * d), 8, 30);
+
+export function performKick(m: Match, p: Player, k: Kick, head = false) {
+  const b = m.ball, d = m.dir[p.team], r = m.phase === 'ready' ? m.restart : null;
+  const thr = r?.type === 'throwin';
+  const err = m.teams[p.team].human ? 0.8 : m.teams[p.team].skill.err;
+  const pas = m.attr(p, 'pas'), pr = r ? 0 : m.pressure(p);
+  const pressed = 1 + pr * 0.8;
+  if (r) {
+    m.phase = 'play'; m.restart = null;
+    m.noDirect = r.indirect || thr ? p.team : -1;
+  }
+  // オフサイドの位置にいる味方を記録
+  m.offside = [];
+  if (!r || r.type === 'freekick' || r.type === 'penalty' || r.type === 'kickoff') {
+    const line = m.offsideLine(p.team);
+    for (const q of m.mates(p.team)) if (q !== p && q.x * d > line + 0.25) m.offside.push(q.id);
+  }
+  m.poss = p.team;
+  b.lastTouch = p.id; b.lastTeam = p.team; b.shotBy = -1;
+  m.lastPassBy = head || thr ? -1 : p.id;
+  p.cool = 0.32;
+
+  if (k.kind === 'shot') { shot(m, p, k, head, r?.type === 'penalty', r?.type === 'freekick'); return; }
+  const st = m.teams[p.team].stats;
+  let { kind } = k;
+  if (kind === 'clear') {
+    const a = Math.atan2(k.dz * 0.6 + m.rng.range(-0.4, 0.4), d), v = head ? 11 : 21;
+    m.release(p, Math.cos(a) * v, head ? 5.5 : 9.5, Math.sin(a) * v);
+    m.pass = null;
+    m.events.push({ type: 'kick', power: 0.8 });
+    return;
+  }
+
+  const len = Math.hypot(k.dx, k.dz) || 1, dx = k.dx / len, dz = k.dz / len;
+  let to = k.target ?? -1;
+  if (to < 0) {
+    if (kind === 'pass') to = pickTarget(m, p, dx, dz, (thr ? 6 : 9) + k.c * 28, 1.15, false);
+    else if (kind === 'through') to = pickTarget(m, p, dx, dz, 14 + k.c * 26, 1.1, true);
+    else to = pickTarget(m, p, dx, dz, (thr ? 14 : 24) + k.c * 32, 0.95, false);
+  }
+  const q = to >= 0 ? m.p[to] : null;
+  let vx = 0, vy = 0, vz = 0, tx: number, tz: number;
+  if (!q) { // 受け手がいなければ、その方向のスペースへ
+    const L = kind === 'long' ? 24 + k.c * 30 : 10 + k.c * 20;
+    tx = b.x + dx * L; tz = b.z + dz * L;
+    if (kind === 'long') [vx, vy, vz] = loft(m, tx, tz, 1 + L * 0.026);
+    else { const v = roll(L, 3); vx = dx * v; vz = dz * v; }
+  } else if (kind === 'through') {
+    // 走り込む先に置く
+    const lead = 7 + k.c * 13;
+    const ra = Math.atan2(q.vz * 0.35 + (Math.abs(q.z) > 24 ? 0 : -q.z * 0.03), d * 8);
+    tx = clamp(q.x + Math.cos(ra) * lead, -HL + 2, HL - 3.5); tz = clamp(q.z + Math.sin(ra) * lead, -HW + 2, HW - 2);
+    const run = Math.max(0.55, hyp(tx - q.x, tz - q.z) / (m.maxSpeed(q, true) * 0.95) + 0.1);
+    const D = hyp(tx - b.x, tz - b.z);
+    if (k.c > 0.72 || D > 34) [vx, vy, vz] = loft(m, tx, tz, Math.max(run, 0.9 + D * 0.02));
+    else {
+      const v = clamp(D / run + (ROLL * run) / 2, 9, 27);
+      vx = ((tx - b.x) / D) * v; vz = ((tz - b.z) / D) * v;
+    }
+    q.run = 1.4;
+  } else {
+    tx = q.x; tz = q.z;
+    let T = 0;
+    const va = 9.2 + k.c * 6;
+    for (let i = 0; i < 3; i++) {
+      const D = hyp(tx - b.x, tz - b.z);
+      if (kind === 'long' || thr) T = thr ? 0.35 + D * 0.04 : 0.85 + D * 0.026;
+      else { const v = roll(D, va); T = (v - Math.sqrt(Math.max(0, v * v - 2 * ROLL * D))) / ROLL; }
+      const f = kind === 'long' ? 0.85 : 0.75;
+      tx = clamp(q.x + q.vx * T * f, -HL + 1, HL - 1); tz = clamp(q.z + q.vz * T * f, -HW + 1, HW - 1);
+    }
+    // 折り返し（クロス）は少し前に落とす
+    const cross = kind === 'long' && b.x * d > 26 && Math.abs(b.z) > 12 && q.x * d > 32;
+    if (cross) { tx = clamp(tx + d * 1, -HL + 3, HL - 3); T = Math.max(0.75, T * 0.85); }
+    const D = hyp(tx - b.x, tz - b.z) || 1;
+    if (kind === 'long' || thr) [vx, vy, vz] = loft(m, tx, tz, T, thr ? 0.9 : cross ? 1.9 : 0.6);
+    else {
+      const v = roll(D, va) * (head ? 0.75 : 1);
+      vx = ((tx - b.x) / D) * v; vz = ((tz - b.z) / D) * v; vy = head ? 1.5 : 0;
+    }
+  }
+  // 誤差
+  const back = Math.abs(angDiff(Math.atan2(vz, vx), p.face)) > 1.9 ? 1.35 : 1;
+  const e = m.rng.gauss() * (0.018 + (1 - pas) * 0.055) * err * pressed * back * (head ? 1.8 : 1) * (kind === 'long' ? 0.8 : 1);
+  const s = 1 + m.rng.gauss() * (0.02 + (1 - pas) * 0.05) * err;
+  const ca = Math.cos(e), sa = Math.sin(e);
+  if (!r) p.face = Math.atan2(vz, vx);
+  m.release(p, (vx * ca - vz * sa) * s, vy, (vx * sa + vz * ca) * s);
+  st.passes++;
+  if (!q) st.passOk += 0;
+  m.pass = { from: p.id, to, team: p.team, kind, x: tx, z: tz, t: 0 };
+  if (q && m.teams[p.team].human) { m.ctrl[p.team].cur = q.id; m.ctrl[p.team].swCool = 0.35; }
+  m.events.push({ type: 'kick', power: thr ? 0 : kind === 'long' ? 0.7 : 0.4 });
+}
+
+function shot(m: Match, p: Player, k: Kick, head: boolean, pk: boolean, fk: boolean) {
+  const b = m.ball, d = m.dir[p.team], gx = HL * d;
+  const D = hyp(gx - b.x, b.z), a = m.attr(p, 'sht');
+  const human = m.teams[p.team].human, err = human ? 0.8 : m.teams[p.team].skill.err;
+  if (D > 46 && !pk) { k.kind = 'clear'; m.release(p, d * 24, 9, k.dz * 9); m.events.push({ type: 'kick', power: 0.9 }); return; }
+  const volley = !head && b.y > 0.35;
+  const v = head ? 14 + 5 * k.c + 3 * a : (pk ? 21 : 20) + 11 * k.c + 6 * a + (volley ? 2 : 0);
+  let aim = k.aimZ;
+  if (aim === undefined) {
+    // スティックを上下に倒していない時は、GKから遠い側へ
+    const g = m.p[m.teams[1 - p.team].gk];
+    aim = (g.z > 0.15 ? -1 : g.z < -0.15 ? 1 : b.z > 0 ? -1 : 1) * (1.9 + a * 0.9);
+  }
+  aim = clamp(aim, -3.35, 3.35);
+  const facing = Math.abs(angDiff(Math.atan2(-b.z, gx - b.x), p.face));
+  const sg = pk ? 0.22 + (1 - a) * 0.35 + Math.max(0, k.c - 0.75) * 1.6
+    : (0.3 + (1 - a) * 1.05) * (D / 17) * (0.75 + 0.75 * k.c) * (1 + (fk ? 0 : m.pressure(p)) * 0.7) * (facing > 1.2 && !head ? 1.5 : 1) * (volley ? 1.2 : 1) * (head ? 1.15 : 1);
+  const z = aim + m.rng.gauss() * sg * err;
+  let y = head ? 0.5 + m.rng.next() * 1.4 : 0.12 + 2.15 * k.c ** 1.5 * (fk ? 1.05 : 1);
+  y = Math.max(0.05, y + m.rng.gauss() * sg * 0.38 * err);
+  if (fk && y < 1.2) y = 1.2 + m.rng.next() * 0.8;
+  if (pk) y = Math.min(y, GOAL_H + 0.7);
+  const T = (D / v) * (fk ? 1.25 : 1);
+  // カーブ：ファーへ巻く
+  const cv = head || pk ? 0 : (fk ? 9 : 4.5) * (0.4 + 0.6 * a) * Math.sign(z - b.z || 1) * (Math.abs(b.z) > 4 || fk ? 1 : 0.4);
+  const X = gx - b.x, Z = z - b.z;
+  const vx = X / T, vz = Z / T - (cv * T) / 2;
+  const vy = (y - b.y + 0.5 * 12.5 * T * T) / T;
+  p.face = Math.atan2(vz, vx);
+  m.release(p, vx, vy, vz);
+  b.az = cv; b.shotBy = p.id;
+  m.pass = null;
+  m.teams[p.team].stats.shots++;
+  const g = m.p[m.teams[1 - p.team].gk];
+  g.react = -1;
+  if (pk) g.think = -9; // PKはGKの読みを別に決める
+  m.events.push({ type: 'kick', power: 1 });
+}

@@ -1,0 +1,221 @@
+import * as THREE from 'three';
+import type { Match } from '../sim/match.ts';
+import type { Kit, Player } from '../sim/types.ts';
+import { angDiff, clamp, hyp } from '../sim/util.ts';
+
+const N = 25; // 選手22 + 主審 + 副審2
+const SCALE = 1.24; // 引きの画面でも見分けやすいように少し大きく
+const SKIN = ['#f6d2b4', '#eebd94', '#cf9a6b', '#a06f48', '#6d4730'];
+const HAIR = ['#17140f', '#4a3222', '#7a5230', '#d9b25c'];
+const REF: Kit = { shirt: '#1d1f24', shorts: '#1d1f24', socks: '#1d1f24', accent: '#e6ff4a', num: '#1d1f24' };
+
+type Part = 'torso' | 'pelvis' | 'head' | 'hair' | 'uarm' | 'farm' | 'hand' | 'sleg' | 'thigh' | 'shin' | 'boot';
+const cap = (r: number, len: number) => new THREE.CapsuleGeometry(r, len - r, 4, 10).translate(0, -len / 2, 0);
+
+function geoms(): Record<Part, [THREE.BufferGeometry, number]> {
+  const torso = new THREE.LatheGeometry([[0, 0], [0.15, 0], [0.158, 0.08], [0.165, 0.2], [0.2, 0.38], [0.205, 0.46], [0.165, 0.535], [0.065, 0.57], [0.058, 0.63], [0, 0.63]].map(([x, y]) => new THREE.Vector2(x, y)), 16);
+  torso.scale(1.08, 1, 0.68);
+  const pelvis = new THREE.SphereGeometry(0.17, 12, 8).scale(1.02, 0.72, 0.72);
+  const head = new THREE.SphereGeometry(0.14, 14, 12).scale(0.9, 1.1, 1);
+  const hair = new THREE.SphereGeometry(0.155, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(0.93, 1.1, 1.02).rotateX(-0.42);
+  const boot = new THREE.CapsuleGeometry(0.052, 0.17, 4, 8).rotateX(Math.PI / 2).translate(0, -0.01, 0.065);
+  return {
+    torso: [torso, 1], pelvis: [pelvis, 1], head: [head, 1], hair: [hair, 1],
+    uarm: [cap(0.062, 0.29), 2], farm: [cap(0.043, 0.25), 2], hand: [new THREE.SphereGeometry(0.056, 8, 6), 2],
+    sleg: [new THREE.CylinderGeometry(0.105, 0.125, 0.29, 10).translate(0, -0.13, 0), 2],
+    thigh: [cap(0.075, 0.43), 2], shin: [cap(0.06, 0.42), 2], boot: [boot, 2],
+  };
+}
+
+interface Pose {
+  hip: number; pitch: number; roll: number; twist: number;
+  leg: [number, number]; knee: [number, number]; // 前に上げる角度・膝の曲げ
+  arm: [number, number]; abd: [number, number]; elbow: [number, number];
+  head: number;
+}
+interface Vis { face: number; ph: number; w: number; x: number; z: number; seen: boolean }
+
+export class PlayersView {
+  group = new THREE.Group();
+  private mesh = {} as Record<Part, THREE.InstancedMesh>;
+  private nums: THREE.InstancedMesh;
+  private atlas: HTMLCanvasElement;
+  private tex: THREE.CanvasTexture;
+  private vis: Vis[] = [];
+  private key = '';
+  /** 描画に使った位置（カーソル表示などで使う） */
+  pos: THREE.Vector3[] = [];
+
+  constructor() {
+    const gs = geoms();
+    for (const k of Object.keys(gs) as Part[]) {
+      const m = new THREE.InstancedMesh(gs[k][0], new THREE.MeshLambertMaterial(), N * gs[k][1]);
+      m.castShadow = true; m.frustumCulled = false;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.mesh[k] = m; this.group.add(m);
+    }
+    this.atlas = document.createElement('canvas');
+    this.atlas.width = 1024; this.atlas.height = 512;
+    this.tex = new THREE.CanvasTexture(this.atlas);
+    this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 4;
+    const g = new THREE.PlaneGeometry(0.35, 0.36, 6, 1);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setZ(i, -1.75 * p.getX(i) ** 2); // 背中の丸み
+    const cell = new Float32Array(N * 2 * 2);
+    for (let i = 0; i < N * 2; i++) { const c = i % N; cell[i * 2] = (c % 8) / 8; cell[i * 2 + 1] = 1 - (Math.floor(c / 8) + 1) / 4; }
+    g.setAttribute('cell', new THREE.InstancedBufferAttribute(cell, 2));
+    const mat = new THREE.MeshLambertMaterial({ map: this.tex, transparent: true, polygonOffset: true, polygonOffsetFactor: -1 });
+    mat.onBeforeCompile = (s) => {
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 cell;')
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = cell + uv * vec2(0.125, 0.25);');
+    };
+    this.nums = new THREE.InstancedMesh(g, mat, N * 2);
+    this.nums.frustumCulled = false;
+    this.group.add(this.nums);
+    for (let i = 0; i < N; i++) { this.vis.push({ face: 0, ph: i * 1.3, w: 0, x: 0, z: 0, seen: false }); this.pos.push(new THREE.Vector3()); }
+  }
+
+  kitOf(m: Match, p: Player): Kit {
+    const t = m.teams[p.team];
+    if (m.isGK(p)) return t.data.gk;
+    return p.team === 1 && m.opts.useAway ? t.data.away : t.data.kit;
+  }
+
+  /** 交代などで見た目が変わった時だけ塗り直す */
+  private paint(m: Match) {
+    const key = m.p.map((p) => p.info.name + m.isGK(p)).join() + m.opts.useAway;
+    if (key === this.key) return;
+    this.key = key;
+    const g = this.atlas.getContext('2d')!, c = new THREE.Color();
+    g.clearRect(0, 0, 1024, 512);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 104px "Arial Black",Impact,sans-serif';
+    const set = (k: Part, i: number, col: string) => { c.set(col); for (let j = 0; j < this.mesh[k].count / N; j++) this.mesh[k].setColorAt(i + j * N, c); };
+    for (let i = 0; i < N; i++) {
+      const p = m.p[i], kit = p ? this.kitOf(m, p) : REF, gk = p && m.isGK(p);
+      const skin = SKIN[p?.info.skin ?? 1], hair = HAIR[p?.info.hair ?? 0];
+      set('torso', i, kit.shirt); set('uarm', i, kit.shirt); set('pelvis', i, kit.shorts); set('sleg', i, kit.shorts); set('shin', i, kit.socks);
+      set('head', i, skin); set('thigh', i, skin); set('farm', i, gk ? kit.shirt : skin); set('hand', i, gk ? '#f4f6f8' : skin); set('hair', i, hair);
+      set('boot', i, p ? ['#f6f6f6', '#ff5533', '#20242c', '#d9ff3b'][(p.info.no * 7) % 4] : '#111111');
+      if (p) {
+        const x = (i % 8) * 128 + 64, y = Math.floor(i / 8) * 128 + 68;
+        g.fillStyle = kit.num; g.fillText(String(p.info.no), x, y, 118);
+      }
+    }
+    this.tex.needsUpdate = true;
+    for (const k in this.mesh) this.mesh[k as Part].instanceColor!.needsUpdate = true;
+  }
+
+  private pose(m: Match, p: Player | null, v: Vis, sp: number, time: number, i: number): Pose {
+    const run = clamp(sp / 8.5, 0, 1.1), s = Math.sin(v.ph), idle = Math.sin(time * 2 + i) * 0.02;
+    const amp = run * 0.95;
+    const o: Pose = {
+      hip: 0.9 + Math.abs(Math.cos(v.ph)) * 0.05 * run + idle * 0.3, pitch: 0.04 + run * 0.24, roll: 0, twist: s * 0.22 * run,
+      leg: [s * amp + run * 0.12, -s * amp + run * 0.12],
+      knee: [0.08 + run * (0.35 + 0.95 * Math.max(0, Math.cos(v.ph))), 0.08 + run * (0.35 + 0.95 * Math.max(0, -Math.cos(v.ph)))],
+      arm: [-s * amp * 0.9, s * amp * 0.9], abd: [0.16 + run * 0.1, 0.16 + run * 0.1], elbow: [0.25 + run * 1.2, 0.25 + run * 1.2], head: 0,
+    };
+    if (!p) return o;
+    const u = p.dur > 0 ? clamp(p.t / p.dur, 0, 1) : 0;
+    const thrower = m.restart?.type === 'throwin' && m.restart.taker === p.id;
+    switch (p.st) {
+      case 'kick': {
+        const hit = p.dur > 0 ? (p.dur - 0.2) / p.dur : 0.3; // 当たる瞬間
+        const a = u < hit ? -0.2 - (u / hit) * 0.9 : -1.1 + Math.min(1, (u - hit) / 0.3 / (1 - hit)) * 2.35;
+        o.leg = [-0.12, a]; o.knee = [0.25, u < hit ? 1.25 : clamp(1 - (u - hit) * 4, 0.05, 1)];
+        o.pitch = u < hit ? 0.02 : 0.18; o.twist = u < hit ? -0.35 : 0.3;
+        o.arm = [0.7, -0.6]; o.abd = [0.9, 0.7]; o.hip = 0.86;
+        break;
+      }
+      case 'slide': {
+        const e = Math.min(1, p.t / 0.1) * (p.t > p.dur - 0.2 ? (p.dur - p.t) / 0.2 : 1);
+        o.hip = 0.9 - 0.68 * e; o.pitch = -0.75 * e; o.roll = 0.25 * e;
+        o.leg = [0.55 * e, 1.35 * e]; o.knee = [1.7 * e, 0.05]; o.arm = [-0.9 * e, -0.3]; o.abd = [0.9 * e, 0.8 * e]; o.elbow = [0.2, 0.4];
+        break;
+      }
+      case 'stagger': o.roll = Math.sin(u * 7) * 0.3; o.pitch = 0.35 * (1 - u); o.arm = [0.6, -0.4]; o.abd = [1, 1.1]; break;
+      case 'down': {
+        const e = Math.min(1, p.t / 0.22) * (p.t > p.dur - 0.35 ? Math.max(0, (p.dur - p.t) / 0.35) : 1);
+        o.hip = 0.9 - 0.72 * e; o.pitch = 1.42 * e; o.leg = [0.15, -0.1]; o.knee = [0.5 * e, 0.15]; o.arm = [2.2 * e, 1.7 * e]; o.abd = [0.5, 0.6]; o.elbow = [0.5, 0.7];
+        break;
+      }
+      case 'jump': o.leg = [-0.3, 0.35]; o.knee = [0.9, 0.8]; o.arm = [0.5, 0.3]; o.abd = [1.1, 1.1]; o.elbow = [0.8, 0.8]; o.pitch = u < 0.45 ? -0.18 : 0.3; o.head = u < 0.45 ? -0.3 : 0.4; break;
+      case 'dive': {
+        const e = clamp(p.t / 0.22, 0, 1) * (p.t > p.dur - 0.25 ? Math.max(0, (p.dur - p.t) / 0.25) : 1), side = -Math.cos(p.face) * Math.sign(p.diveZ || 1);
+        const k = Math.min(1, Math.abs(p.diveZ) * 1.15);
+        o.roll = -Math.sign(side) * 1.4 * e * k; o.hip = 0.9 - 0.62 * e * k * clamp((p.t - 0.1) / 0.45, 0.25, 1); o.pitch = 0.05;
+        o.arm = [2.95 * e, 2.95 * e]; o.abd = [0.1, 0.1]; o.elbow = [0.1, 0.1]; o.leg = [0.25, -0.2]; o.knee = [0.5, 0.35];
+        break;
+      }
+      case 'celebrate': o.arm = [2.7 + Math.sin(time * 9 + i) * 0.25, 2.7 - Math.sin(time * 9 + i) * 0.25]; o.abd = [0.45, 0.45]; o.elbow = [0.15, 0.15]; if (sp < 1) o.hip += Math.abs(Math.sin(time * 7 + i)) * 0.22; break;
+      case 'dejected': o.head = 0.55; o.pitch = 0.16; o.arm = [0.25, 0.25]; o.abd = [0.55, 0.55]; o.elbow = [1.5, 1.5]; break;
+      default:
+        if (m.ball.held && m.ball.owner === p.id) { o.arm = [1.05, 1.05]; o.abd = [-0.08, -0.08]; o.elbow = [0.55, 0.55]; }
+        else if (m.isGK(p) && sp < 2.5 && hyp(m.ball.x - p.x, m.ball.z - p.z) < 32) { o.hip = 0.82; o.pitch = 0.3; o.leg = [0.4, 0.4]; o.knee = [0.55, 0.55]; o.arm = [0.6, 0.6]; o.abd = [0.55, 0.55]; o.elbow = [0.7, 0.7]; }
+    }
+    if (thrower) { o.arm = [2.9, 2.9]; o.abd = [0, 0]; o.elbow = [0.35, 0.35]; if (p.st === 'kick') { o.pitch = 0.25; o.leg = [0.2, -0.3]; o.twist = 0; } }
+    return o;
+  }
+
+  update(m: Match, alpha: number, dt: number, time: number) {
+    this.paint(m);
+    const R = new THREE.Matrix4(), B = new THREE.Matrix4(), T = new THREE.Matrix4(), A = new THREE.Matrix4(), C = new THREE.Matrix4(), L = new THREE.Matrix4();
+    const e = new THREE.Euler(), q = new THREE.Quaternion(), pv = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+    const node = (out: THREE.Matrix4, parent: THREE.Matrix4, x: number, y: number, z: number, rx: number, ry: number, rz: number) => {
+      L.compose(pv.set(x, y, z), q.setFromEuler(e.set(rx, ry, rz)), one);
+      return out.multiplyMatrices(parent, L);
+    };
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < N; i++) {
+      const p = m.p[i] ?? null, v = this.vis[i];
+      let x: number, z: number, y = 0, face: number;
+      if (p) {
+        if (p.off && m.phase !== 'dead') {
+          for (const k in this.mesh) for (let j = 0; j < this.mesh[k as Part].count / N; j++) this.mesh[k as Part].setMatrixAt(i + j * N, zero);
+          this.nums.setMatrixAt(i, zero); this.nums.setMatrixAt(i + N, zero);
+          continue;
+        }
+        x = p.ox + (p.x - p.ox) * alpha; z = p.oz + (p.z - p.oz) * alpha; y = p.y; face = p.face;
+      } else { // 審判：表示だけ。ボールから少し離れてついていく
+        const bx = m.ball.x, bz = m.ball.z;
+        const tx = i === 22 ? bx - 6 * Math.sign(bx || 1) : clamp(i === 23 ? m.offsideLine(m.dir[0] > 0 ? 0 : 1) : -m.offsideLine(m.dir[0] > 0 ? 1 : 0), -52, 52);
+        const tz = i === 22 ? clamp(bz - 9, -26, 26) : i === 23 ? 35.4 : -35.4;
+        if (!v.seen) { v.x = tx; v.z = tz; }
+        const dx = tx - v.x, dz = tz - v.z, d = hyp(dx, dz), st = Math.min(d, Math.min(7.5, d * 1.6) * dt);
+        if (d > 0.3) { v.x += (dx / d) * st; v.z += (dz / d) * st; }
+        x = v.x; z = v.z; face = d > 1.5 ? Math.atan2(dz, dx) : Math.atan2(bz - z, bx - x);
+      }
+      const jumped = !v.seen || hyp(x - this.pos[i].x, z - this.pos[i].z) > 2.5;
+      const sp = p ? hyp(p.vx, p.vz) : dt > 0 ? Math.min(8, hyp(x - this.pos[i].x, z - this.pos[i].z) / dt) : 0;
+      v.face = jumped ? face : v.face + angDiff(face, v.face) * (1 - Math.exp(-22 * dt));
+      v.w += (sp - v.w) * (1 - Math.exp(-14 * dt));
+      v.ph += dt * (3.4 + v.w * 1.32) * (v.w > 0.3 ? 1 : 0);
+      v.seen = true;
+      this.pos[i].set(x, y, z);
+
+      const o = this.pose(m, p, v, v.w, time, i);
+      R.compose(pv.set(x, y * SCALE, z), q.setFromEuler(e.set(0, Math.PI / 2 - v.face, 0)), one.set(SCALE, SCALE, SCALE)); one.set(1, 1, 1);
+      node(B, R, 0, o.hip, 0, o.pitch, 0, o.roll);
+      this.mesh.pelvis.setMatrixAt(i, B);
+      node(T, B, 0, 0.04, 0, 0, o.twist, 0);
+      this.mesh.torso.setMatrixAt(i, T);
+      node(A, T, 0, 0.44, 0, o.head * 0.4 - o.pitch * 0.5, -o.twist * 0.7, 0);
+      node(C, A, 0, 0.3, 0.02, o.head * 0.7, 0, 0);
+      this.mesh.head.setMatrixAt(i, C); this.mesh.hair.setMatrixAt(i, C);
+      node(C, T, 0, 0.335, -0.148, 0, Math.PI, 0); this.nums.setMatrixAt(i, C);
+      L.makeScale(0.55, 0.55, 0.55).setPosition(0, 0.36, 0.146); C.multiplyMatrices(T, L); this.nums.setMatrixAt(i + N, C);
+      for (let j = 0; j < 2; j++) {
+        const s = j ? -1 : 1, n = i + j * N;
+        node(A, T, s * 0.215, 0.475, 0, -o.arm[j], 0, s * o.abd[j]);
+        this.mesh.uarm.setMatrixAt(n, A);
+        node(C, A, 0, -0.27, 0, -o.elbow[j], 0, 0); this.mesh.farm.setMatrixAt(n, C);
+        node(A, C, 0, -0.27, 0, 0, 0, 0); this.mesh.hand.setMatrixAt(n, A);
+        node(A, B, s * 0.092, -0.03, 0, -o.leg[j] - (p?.st === 'down' ? 0 : o.pitch), 0, s * 0.04);
+        this.mesh.sleg.setMatrixAt(n, A); this.mesh.thigh.setMatrixAt(n, A);
+        node(C, A, 0, -0.41, 0, o.knee[j], 0, 0); this.mesh.shin.setMatrixAt(n, C);
+        node(A, C, 0, -0.41, 0, 0.05, 0, 0); this.mesh.boot.setMatrixAt(n, A);
+      }
+    }
+    for (const k in this.mesh) this.mesh[k as Part].instanceMatrix.needsUpdate = true;
+    this.nums.instanceMatrix.needsUpdate = true;
+  }
+}

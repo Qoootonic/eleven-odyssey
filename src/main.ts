@@ -1,0 +1,183 @@
+import './ui/style.css';
+import { TEAMS } from './data/teams/index.ts';
+import { ACTIONS, Input, keyName, padName, type Action } from './input/input.ts';
+import { View } from './render/view.ts';
+import { DT, MAX_SUBS } from './sim/const.ts';
+import { Match } from './sim/match.ts';
+import type { PlayerData, TeamData } from './sim/types.ts';
+import { esc, Nav } from './ui/dom.ts';
+import { Hud } from './ui/hud.ts';
+
+const ui = new Nav(document.getElementById('ui')!);
+const hud = new Hud(document.getElementById('hud')!);
+const input = new Input();
+let view: View;
+try { view = new View(document.getElementById('view') as HTMLCanvasElement); } catch (e) {
+  ui.show('<section class="screen over"><h2>3D表示を始められませんでした</h2><p>ブラウザの設定で「ハードウェアアクセラレーション（WebGL）」を有効にしてから、開き直してください。</p></section>', {});
+  throw e;
+}
+
+let match: Match;
+let live = false; // true=自分の試合、false=背景のデモ
+let paused = false;
+const pick = { home: 0, away: 1, half: 5 };
+
+// ───────── 画面 ─────────
+function demo() {
+  live = false; paused = false;
+  match = new Match({ teams: [TEAMS[0], TEAMS[1 + Math.floor(Math.random() * (TEAMS.length - 1))]], halfMinutes: 5, humans: [false, false], useAway: false });
+  view.attract = true; view.setMatch(match); hud.clear();
+}
+function title() {
+  if (live || !match) demo();
+  ui.show(`<section class="screen title"><h1 class="logo">ELEVEN<br>ODYSSEY<small>イレブン・オデッセイ</small></h1>
+    <div class="menu"><button class="btn primary" data-nav="play"><span>試合をする</span></button>
+    <button class="btn" data-nav="keys"><span>操作とボタン設定</span></button>
+    <span class="keys">矢印キー／スティックで選び、<kbd>${esc(keyName(input.bind.key.pass))}</kbd><kbd>${esc(padName(input.bind.pad.pass))}</kbd>で決定</span></div></section>`,
+  { play: setup, keys: () => keys(title) }, null);
+}
+const avg = (t: TeamData, k: 'spd' | 'sht' | 'pas' | 'def' | 'sta') => {
+  const l = t.lineup.map((n) => t.players.find((p) => p.no === n)!).filter((p) => (k === 'sht' ? p.pos !== 'GK' && p.pos !== 'DF' : k === 'def' ? p.pos !== 'FW' : p.pos !== 'GK'));
+  return Math.round(l.reduce((s, p) => s + p[k], 0) / l.length);
+};
+function setup() {
+  const side = (id: 'home' | 'away', who: string) => {
+    const t = TEAMS[pick[id]], away = id === 'away' && clash();
+    const kit = away ? t.away : t.kit;
+    const dark = lum(kit.shirt) > 0.62 ? kit.shorts : kit.shirt;
+    return `<button class="side" data-nav="${id}" style="--c:${lum(dark) > 0.62 ? '#3a4660' : dark};--a:${kit.shirt === dark ? kit.accent : kit.shirt}"><span>${who}</span><strong>${esc(t.name)}</strong>
+      <div class="bars">${([['spd', '速さ'], ['sht', 'シュート'], ['pas', 'パス'], ['def', '守備'], ['sta', '体力']] as const).map(([k, n]) => `<div>${n}<i style="--v:${(avg(t, k) - 40) * 1.7}%"></i></div>`).join('')}</div>
+      <span>フォーメーション ${esc(t.formation)}</span></button>`;
+  };
+  const cyc = (id: 'home' | 'away') => () => {
+    const o = id === 'home' ? 'away' : 'home';
+    do pick[id] = (pick[id] + 1) % TEAMS.length; while (pick[id] === pick[o]);
+    setup();
+  };
+  const h: Record<string, () => void> = { home: cyc('home'), away: cyc('away'), go: kickoff, back: title };
+  for (const n of [3, 5, 7, 10]) h[`m${n}`] = () => { pick.half = n; setup(); };
+  ui.show(`<section class="screen setup"><h2>試合の準備</h2><div class="versus">${side('home', 'あなた（決定で変更）')}<b>VS</b>${side('away', '相手（決定で変更）')}</div>
+    <div class="row"><span>試合時間（前後半それぞれ）</span>${[3, 5, 7, 10].map((n) => `<button class="btn ${pick.half === n ? 'on' : ''}" data-nav="m${n}"><span>${n}分</span></button>`).join('')}
+    <span class="grow"></span><button class="btn" data-nav="back"><span>もどる</span></button><button class="btn primary" data-nav="go"><span>キックオフ</span></button></div></section>`, h, title, document.querySelector('.setup') ? undefined : 'go');
+}
+const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+const lum = (h: string) => { const [r, g, b] = rgb(h); return r * 0.3 + g * 0.59 + b * 0.11; };
+/** ユニフォームの色が近ければ相手は2着目を着る */
+function clash() {
+  const a = rgb(TEAMS[pick.home].kit.shirt), b = rgb(TEAMS[pick.away].kit.shirt);
+  return Math.hypot(...a.map((v, i) => v - b[i])) < 0.5;
+}
+function kickoff() {
+  match = new Match({ teams: [TEAMS[pick.home], TEAMS[pick.away]], halfMinutes: pick.half, humans: [true, false], skill: 'normal', useAway: clash() });
+  live = true; paused = false; view.attract = false;
+  view.setMatch(match); hud.build(match); ui.clear();
+  hud.say('キックオフ', `${TEAMS[pick.home].name}　対　${TEAMS[pick.away].name}`, '', 1.4);
+}
+function pause() {
+  if (!live || match.phase === 'halftime' || match.phase === 'fulltime') return;
+  paused = true;
+  ui.show(`<section class="screen over"><h2>一時停止</h2><div class="menu"><button class="btn primary" data-nav="go"><span>試合にもどる</span></button>
+    <button class="btn" data-nav="subs"><span>選手交代</span></button><button class="btn" data-nav="keys"><span>操作とボタン設定</span></button><button class="btn" data-nav="stats"><span>試合データ</span></button><button class="btn" data-nav="quit"><span>試合をやめる</span></button></div></section>`,
+  { go: resume, subs: () => subs(pause), keys: () => keys(pause), stats: () => ui.show(`<section class="screen over"><h2>試合データ</h2>${statsHtml()}<button class="btn" data-nav="b"><span>もどる</span></button></section>`, { b: pause }, pause),
+    quit: () => ui.show('<section class="screen over"><h2>試合をやめますか？</h2><p>この試合の結果は残りません。</p><div class="menu"><button class="btn" data-nav="no"><span>つづける</span></button><button class="btn primary" data-nav="yes"><span>やめてタイトルへ</span></button></div></section>', { no: pause, yes: title }, pause, 'no') }, resume, 'go');
+}
+function resume() { paused = false; ui.clear(); }
+
+function subs(back: () => void, out = -1) {
+  const t = match.teams[0], left = MAX_SUBS - t.subs - t.pending.length;
+  const st = (v: number) => `<span class="st"><i class="${v < 0.4 ? 'low' : ''}" style="width:${v * 100}%"></i></span>`;
+  const row = (id: string, p: PlayerData, pos: string, extra: string, cls = '', dis = false) => `<button class="btn ${cls}" data-nav="${id}" ${dis ? 'disabled' : ''}><span>${esc(pos)}　${p.no}　${esc(p.name)}</span>${extra}</button>`;
+  const h: Record<string, () => void> = { back };
+  const on = match.mates(0).map((p) => {
+    const s = t.pending.find((q) => q.out === p.id), inn = s && t.bench.find((q) => q.no === s.in)!;
+    h[`o${p.id}`] = () => { if (s) { t.pending = t.pending.filter((q) => q !== s); subs(back); } else subs(back, out === p.id ? -1 : p.id); };
+    return row(`o${p.id}`, p.info, match.slotOf(p).label, inn ? `<span>→ ${esc(inn.name)}（取消）</span>` : st(p.stamina), out === p.id ? 'sel' : '', !s && left <= 0);
+  }).join('');
+  const bench = t.bench.map((q) => {
+    h[`i${q.no}`] = () => { t.pending.push({ out, in: q.no }); subs(back); };
+    return row(`i${q.no}`, q, q.pos, `<span class="keys">速${q.spd} シ${q.sht} パ${q.pas} 守${q.def}</span>`, '', out < 0 || t.pending.some((s) => s.in === q.no));
+  }).join('');
+  ui.show(`<section class="screen over"><h2>選手交代　残り${left}人</h2><p style="margin:0">${out < 0 ? '下げる選手を選んでください。交代は次にプレーが止まった時に行います。' : '入れる選手を選んでください。'}</p>
+    <div class="panel two"><div class="list"><h3>出場中</h3>${on}</div><div class="list"><h3>控え</h3>${bench}</div></div><button class="btn primary" data-nav="back"><span>決めてもどる</span></button></section>`, h, out >= 0 ? () => subs(back) : back, out >= 0 ? undefined : document.querySelector('.panel.two') ? undefined : 'back');
+}
+function statsHtml() {
+  const [a, b] = match.teams.map((t) => t.stats), poss = a.poss + b.poss || 1;
+  const row = (n: string, x: number, y: number, u = '') => { const s = x + y || 1; return `<div><span class="l"><span>${x}${u}</span><i style="--v:${(x / s) * 78}%"></i></span><span>${n}</span><span class="r"><span>${y}${u}</span><i style="--v:${(y / s) * 78}%"></i></span></div>`; };
+  const pa = Math.round((a.poss / poss) * 100), rate = (s: typeof a) => Math.round((s.passOk / (s.passes || 1)) * 100);
+  const goals = (t: number) => `<div>${match.goals.filter((g) => g.team === t).map((g) => `${esc(g.name)}${g.own ? '（OG）' : ''} ${g.min}分`).join('<br>')}</div>`;
+  return `<div class="panel"><div class="score"><span>${esc(match.teams[0].data.name)}</span><b>${a.goals} - ${b.goals}</b><span>${esc(match.teams[1].data.name)}</span></div><div class="scorers">${goals(0)}${goals(1)}</div>
+    <div class="stats">${row('ボール支配率', pa, 100 - pa, '%')}${row('シュート', a.shots, b.shots)}${row('枠内シュート', a.onTarget, b.onTarget)}${row('パス成功率', rate(a), rate(b), '%')}${row('コーナーキック', a.corners, b.corners)}${row('ファウル', a.fouls, b.fouls)}${row('オフサイド', a.offsides, b.offsides)}${row('警告', a.yellow, b.yellow)}${row('退場', a.red, b.red)}</div></div>`;
+}
+function halftime() {
+  ui.show(`<section class="screen over"><h2>ハーフタイム</h2>${statsHtml()}<div class="row"><button class="btn" data-nav="subs"><span>選手交代</span></button><button class="btn primary" data-nav="go"><span>後半を始める</span></button></div></section>`,
+    { subs: () => subs(halftime), go: () => { ui.clear(); match.startSecondHalf(); hud.say('後半キックオフ', '', '', 1.2); } }, null, 'go');
+}
+function fulltime() {
+  const [a, b] = match.teams.map((t) => t.stats.goals);
+  ui.show(`<section class="screen over"><h2>${a > b ? '勝利！' : a < b ? '敗戦' : '引き分け'}</h2>${statsHtml()}<div class="row"><button class="btn" data-nav="title"><span>タイトルへ</span></button><button class="btn" data-nav="setup"><span>チームを選び直す</span></button><button class="btn primary" data-nav="again"><span>もう一度対戦</span></button></div></section>`,
+    { title, setup: () => { demo(); setup(); }, again: kickoff }, null, 'again');
+}
+function keys(back: () => void, wait = '') {
+  const h: Record<string, () => void> = { back, reset: () => { input.reset(); keys(back); } };
+  const cell = (kind: 'key' | 'pad', a: Action) => {
+    const id = `${kind}-${a}`;
+    h[id] = () => { if (wait) return; input.rebind(kind, a, () => keys(back)); keys(back, id); };
+    const none = kind === 'pad' && !input.hasPad();
+    return `<button class="btn" data-nav="${id}" ${none || (wait && wait !== id) ? 'disabled' : ''}><span>${wait === id ? 'ボタンを押す…' : esc(kind === 'key' ? keyName(input.bind.key[a]) : padName(input.bind.pad[a]))}</span></button>`;
+  };
+  const table = (l: typeof ACTIONS) => l.map((a) => `<div class="row" style="flex-wrap:nowrap"><span class="grow" style="font-size:15px">${a.label}</span>${cell('key', a.id)}${cell('pad', a.id)}</div>`).join('');
+  ui.show(`<section class="screen over"><h2>操作とボタン設定</h2><p style="margin:0">変えたい項目を選んで、新しいキーかボタンを押してください。左がキーボード、右がゲームパッド${input.hasPad() ? '' : '（未接続）'}です。パスやシュートは長押しで強くなります。</p>
+    <div class="panel two"><div class="list" style="max-height:none">${table(ACTIONS.slice(0, 6))}</div><div class="list" style="max-height:none">${table(ACTIONS.slice(6))}<div class="row"><button class="btn" data-nav="reset" ${wait ? 'disabled' : ''}><span>初期設定にもどす</span></button></div></div></div>
+    <button class="btn primary" data-nav="back" ${wait ? 'disabled' : ''}><span>もどる</span></button></section>`, h, () => { if (wait) input.cancelCapture(); else back(); }, wait || (document.querySelector('[data-nav^="key-"]') ? undefined : 'back'));
+}
+
+// ───────── 進行 ─────────
+input.onUi = (a) => {
+  if (ui.open) {
+    if (a === 'up') ui.move(0, -1); else if (a === 'down') ui.move(0, 1); else if (a === 'left') ui.move(-1, 0); else if (a === 'right') ui.move(1, 0);
+    else if (a === 'ok') ui.ok(); else ui.onBack?.();
+  } else if (a === 'pause') pause();
+};
+input.onLost = () => { if (live && !ui.open) pause(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) input.onLost(); });
+const fit = () => view.resize(innerWidth, innerHeight);
+addEventListener('resize', fit);
+
+let last = performance.now(), acc = 0;
+let hold = false; // メニューで押したボタンが試合に伝わらないよう、離すまで無視する
+function readPad() {
+  const p = input.read();
+  if (hold && (p.pass || p.shoot || p.through || p.long)) p.pass = p.shoot = p.through = p.long = false; else hold = false;
+  return p;
+}
+function frame(now: number) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  input.poll(dt);
+  if (ui.open) hold = true;
+  const run = !paused && (!live || !ui.open);
+  if (run) {
+    acc += dt;
+    while (acc >= DT) {
+      acc -= DT;
+      const before = match.phase;
+      match.step([live ? readPad() : null, null]);
+      if (live) {
+        for (const e of match.events) hud.event(e, match);
+        if (match.phase !== before && match.phase === 'halftime') { setTimeout(() => { if (match.phase === 'halftime') halftime(); }, 1100); hud.say('前半終了', '', '', 1.1); }
+        if (match.phase !== before && match.phase === 'fulltime') { setTimeout(() => { if (match.phase === 'fulltime') fulltime(); }, 1400); hud.say('試合終了', '', '', 1.4); }
+      } else if (match.phase === 'halftime') match.startSecondHalf();
+      else if (match.phase === 'fulltime') { demo(); break; }
+      match.events.length = 0;
+    }
+  }
+  view.render(run ? acc / DT : 1, run ? dt : 0);
+  if (live) hud.update(match, view, input, run ? dt : 0);
+}
+fit();
+title();
+requestAnimationFrame(frame);
+
+// 自動テストから状態を見るための口
+Object.assign(window, { __eo: { get match() { return match; }, view, input } });

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bodyParts, drawFace, STYLES, type Part } from './body.ts';
 import type { Match } from '../sim/match.ts';
 import type { Kit, Player } from '../sim/types.ts';
 import { angDiff, clamp, hyp } from '../sim/util.ts';
@@ -9,23 +10,9 @@ const SKIN = ['#f6d2b4', '#eebd94', '#cf9a6b', '#a06f48', '#6d4730'];
 const HAIR = ['#17140f', '#4a3222', '#7a5230', '#d9b25c'];
 const REF: Kit = { shirt: '#1d1f24', shorts: '#1d1f24', socks: '#1d1f24', accent: '#e6ff4a', num: '#1d1f24' };
 
-type Part = 'torso' | 'pelvis' | 'head' | 'hair' | 'uarm' | 'farm' | 'hand' | 'sleg' | 'thigh' | 'shin' | 'boot';
-const cap = (r: number, len: number) => new THREE.CapsuleGeometry(r, len - r, 4, 10).translate(0, -len / 2, 0);
-
-function geoms(): Record<Part, [THREE.BufferGeometry, number]> {
-  const torso = new THREE.LatheGeometry([[0, 0], [0.15, 0], [0.158, 0.08], [0.165, 0.2], [0.2, 0.38], [0.205, 0.46], [0.165, 0.535], [0.065, 0.57], [0.058, 0.63], [0, 0.63]].map(([x, y]) => new THREE.Vector2(x, y)), 16);
-  torso.scale(1.08, 1, 0.68);
-  const pelvis = new THREE.SphereGeometry(0.17, 12, 8).scale(1.02, 0.72, 0.72);
-  const head = new THREE.SphereGeometry(0.14, 14, 12).scale(0.9, 1.1, 1);
-  const hair = new THREE.SphereGeometry(0.155, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(0.93, 1.1, 1.02).rotateX(-0.42);
-  const boot = new THREE.CapsuleGeometry(0.052, 0.17, 4, 8).rotateX(Math.PI / 2).translate(0, -0.01, 0.065);
-  return {
-    torso: [torso, 1], pelvis: [pelvis, 1], head: [head, 1], hair: [hair, 1],
-    uarm: [cap(0.062, 0.29), 2], farm: [cap(0.043, 0.25), 2], hand: [new THREE.SphereGeometry(0.056, 8, 6), 2],
-    sleg: [new THREE.CylinderGeometry(0.105, 0.125, 0.29, 10).translate(0, -0.13, 0), 2],
-    thigh: [cap(0.075, 0.43), 2], shin: [cap(0.06, 0.42), 2], boot: [boot, 2],
-  };
-}
+/** 顔の絵を並べる枚数（横×縦）と、1枚の大きさ */
+const FX = 8, FY = 4, FACE = 256;
+const hashOf = (t: string) => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return h >>> 0; };
 
 interface Pose {
   hip: number; pitch: number; roll: number; twist: number;
@@ -33,7 +20,7 @@ interface Pose {
   arm: [number, number]; abd: [number, number]; elbow: [number, number];
   head: number;
 }
-interface Vis { face: number; ph: number; w: number; x: number; z: number; seen: boolean }
+interface Vis { face: number; ph: number; w: number; x: number; z: number; seen: boolean; /** 髪型と、ボールを見る首の向き */ style: number; look: number }
 
 export class PlayersView {
   group = new THREE.Group();
@@ -42,6 +29,8 @@ export class PlayersView {
   /** 標準画質で使う、足元の丸い影 */
   blobs: THREE.InstancedMesh;
   private atlas: HTMLCanvasElement;
+  private faces: HTMLCanvasElement;
+  private faceTex: THREE.CanvasTexture;
   private tex: THREE.CanvasTexture;
   private vis: Vis[] = [];
   private key = '';
@@ -49,12 +38,24 @@ export class PlayersView {
   pos: THREE.Vector3[] = [];
 
   constructor() {
-    const gs = geoms();
+    this.faces = document.createElement('canvas'); this.faces.width = FX * FACE; this.faces.height = FY * FACE;
+    this.faceTex = new THREE.CanvasTexture(this.faces); this.faceTex.colorSpace = THREE.SRGBColorSpace; this.faceTex.anisotropy = 4;
+    const gs = bodyParts();
     for (const k of Object.keys(gs) as Part[]) {
-      const m = new THREE.InstancedMesh(gs[k][0], new THREE.MeshLambertMaterial(), N * gs[k][1]);
-      m.castShadow = true; m.frustumCulled = false;
+      const m = new THREE.InstancedMesh(gs[k][0], new THREE.MeshLambertMaterial({ vertexColors: true }), N * gs[k][1]);
+      m.castShadow = k !== 'hand' && k !== 'neck' && k !== 'uarm'; m.frustumCulled = false;
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.mesh[k] = m; this.group.add(m);
+    }
+    { // 頭には、選手ごとに違う顔の絵を貼る
+      const at = new Float32Array(N * 2), hm = this.mesh.head.material as THREE.MeshLambertMaterial;
+      for (let i = 0; i < N; i++) { at[i * 2] = (i % FX) / FX; at[i * 2 + 1] = 1 - (Math.floor(i / FX) + 1) / FY; }
+      this.mesh.head.geometry.setAttribute('cell', new THREE.InstancedBufferAttribute(at, 2));
+      hm.map = this.faceTex;
+      hm.onBeforeCompile = (s) => {
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 cell;')
+          .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = cell + (uv * 0.98 + 0.01) * vec2(${1 / FX}, ${1 / FY});`);
+      };
     }
     this.atlas = document.createElement('canvas');
     this.atlas.width = 1024; this.atlas.height = 512;
@@ -77,7 +78,7 @@ export class PlayersView {
     this.blobs = new THREE.InstancedMesh(new THREE.CircleGeometry(0.62, 18).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#0a2008', transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), N);
     this.blobs.frustumCulled = false; this.blobs.visible = false;
     this.group.add(this.blobs);
-    for (let i = 0; i < N; i++) { this.vis.push({ face: 0, ph: i * 1.3, w: 0, x: 0, z: 0, seen: false }); this.pos.push(new THREE.Vector3()); }
+    for (let i = 0; i < N; i++) { this.vis.push({ face: 0, ph: i * 1.3, w: 0, x: 0, z: 0, seen: false, style: 0, look: 0 }); this.pos.push(new THREE.Vector3()); }
   }
 
   kitOf(m: Match, p: Player): Kit {
@@ -88,26 +89,31 @@ export class PlayersView {
 
   /** 交代などで見た目が変わった時だけ塗り直す */
   private paint(m: Match) {
-    const key = m.p.map((p) => p.info.name + m.isGK(p)).join() + m.opts.useAway;
+    const key = m.p.map((p) => [p.info.name, p.info.skin, p.info.hair, m.isGK(p)].join('/')).join() + m.opts.useAway;
     if (key === this.key) return;
     this.key = key;
     const g = this.atlas.getContext('2d')!, c = new THREE.Color();
+    const fg = this.faces.getContext('2d')!;
     g.clearRect(0, 0, 1024, 512);
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 104px "Arial Black",Impact,sans-serif';
     const set = (k: Part, i: number, col: string) => { c.set(col); for (let j = 0; j < this.mesh[k].count / N; j++) this.mesh[k].setColorAt(i + j * N, c); };
     for (let i = 0; i < N; i++) {
       const p = m.p[i], kit = p ? this.kitOf(m, p) : REF, gk = p && m.isGK(p);
       const skin = SKIN[p?.info.skin ?? 1], hair = HAIR[p?.info.hair ?? 0];
-      set('torso', i, kit.shirt); set('uarm', i, kit.shirt); set('pelvis', i, kit.shorts); set('sleg', i, kit.shorts); set('shin', i, kit.socks);
-      set('head', i, skin); set('thigh', i, skin); set('farm', i, gk ? kit.shirt : skin); set('hand', i, gk ? '#f4f6f8' : skin); set('hair', i, hair);
+      set('torso', i, kit.shirt); set('sleeve', i, kit.shirt); set('uarm', i, gk ? kit.shirt : skin); set('neck', i, skin); set('pelvis', i, kit.shorts); set('sleg', i, kit.shorts); set('shin', i, kit.socks);
+      // 名前から決めるので、同じ選手はいつも同じ顔と髪型になる
+      const h = hashOf(p ? p.info.name + p.info.no : `審判${i}`), style = this.vis[i].style = [0, 0, 0, 1, 1, 1, 2, 3, 4, 4][h % 10] % STYLES;
+      drawFace(fg, (i % FX) * FACE, Math.floor(i / FX) * FACE, FACE, skin, hair, h, style === STYLES - 1);
+      for (const k of ['hair0', 'hair1', 'hair2', 'hair3'] as const) set(k, i, hair);
+      set('thigh', i, skin); set('farm', i, gk ? kit.shirt : skin); set('hand', i, gk ? '#f4f6f8' : skin);
       set('boot', i, p ? ['#f6f6f6', '#ff5533', '#20242c', '#d9ff3b'][(p.info.no * 7) % 4] : '#111111');
       if (p) {
         const x = (i % 8) * 128 + 64, y = Math.floor(i / 8) * 128 + 68;
         g.fillStyle = kit.num; g.fillText(String(p.info.no), x, y, 118);
       }
     }
-    this.tex.needsUpdate = true;
-    for (const k in this.mesh) this.mesh[k as Part].instanceColor!.needsUpdate = true;
+    this.tex.needsUpdate = this.faceTex.needsUpdate = true;
+    for (const k in this.mesh) { const c = this.mesh[k as Part].instanceColor; if (c) c.needsUpdate = true; }
   }
 
   private pose(m: Match, p: Player | null, v: Vis, sp: number, time: number, i: number): Pose {
@@ -212,15 +218,22 @@ export class PlayersView {
       this.mesh.pelvis.setMatrixAt(i, B);
       node(T, B, 0, 0.04, 0, 0, o.twist, 0);
       this.mesh.torso.setMatrixAt(i, T);
-      node(A, T, 0, 0.44, 0, o.head * 0.4 - o.pitch * 0.5, -o.twist * 0.7, 0);
-      node(C, A, 0, 0.3, 0.02, o.head * 0.7, 0, 0);
-      this.mesh.head.setMatrixAt(i, C); this.mesh.hair.setMatrixAt(i, C);
-      node(C, T, 0, 0.335, -0.148, 0, Math.PI, 0); this.nums.setMatrixAt(i, C);
-      L.makeScale(0.55, 0.55, 0.55).setPosition(0, 0.36, 0.146); C.multiplyMatrices(T, L); this.nums.setMatrixAt(i + N, C);
+      // 目はボールを追う。真後ろにあるときは無理に向かない
+      const bd = hyp(m.ball.x - x, m.ball.z - z), to = angDiff(Math.atan2(m.ball.z - z, m.ball.x - x), v.face), free = !p || p.st === 'run' || p.st === 'kick';
+      const want = free && bd > 1 && Math.abs(to) < 2.3 ? clamp(-to, -1.05, 1.05) : 0;
+      v.look += (want - v.look) * (1 - Math.exp(-7 * dt));
+      const down = free && bd <= 2.2 && m.ball.y < 1 ? 0.2 : 0;
+      node(A, T, 0, 0.44, 0, o.head * 0.4 - o.pitch * 0.5, v.look * 0.35 - o.twist * 0.7, 0);
+      node(C, A, 0, 0.13, 0.004, 0, 0, 0); this.mesh.neck.setMatrixAt(i, C);
+      node(C, A, 0, 0.3, 0.018, o.head * 0.7 + down, v.look * 0.65, 0);
+      this.mesh.head.setMatrixAt(i, C);
+      for (let k = 0; k < STYLES - 1; k++) this.mesh[`hair${k}` as Part].setMatrixAt(i, k === v.style ? C : zero);
+      node(C, T, 0, 0.335, -0.15, 0, Math.PI, 0); this.nums.setMatrixAt(i, C);
+      L.makeScale(0.55, 0.55, 0.55).setPosition(0, 0.36, 0.148); C.multiplyMatrices(T, L); this.nums.setMatrixAt(i + N, C);
       for (let j = 0; j < 2; j++) {
         const s = j ? -1 : 1, n = i + j * N;
-        node(A, T, s * 0.215, 0.475, 0, -o.arm[j], 0, s * o.abd[j]);
-        this.mesh.uarm.setMatrixAt(n, A);
+        node(A, T, s * 0.194, 0.466, 0, -o.arm[j], 0, s * o.abd[j]);
+        this.mesh.uarm.setMatrixAt(n, A); this.mesh.sleeve.setMatrixAt(n, A);
         node(C, A, 0, -0.27, 0, -o.elbow[j], 0, 0); this.mesh.farm.setMatrixAt(n, C);
         node(A, C, 0, -0.27, 0, 0, 0, 0); this.mesh.hand.setMatrixAt(n, A);
         node(A, B, s * 0.092, -0.03, 0, -o.leg[j] - (p?.st === 'down' ? 0 : o.pitch), 0, s * 0.04);

@@ -453,10 +453,9 @@ function common(h: Record<string, () => void>, redo: () => void) {
 function cupSetup() {
   const h: Record<string, () => void> = {}, rows = common(h, cupSetup);
   h.go = () => { save.cup = newCup(plan.me, plan.half, settings.skill, seed(), plan.draw); commit(); comp('cup'); };
-  ui.show(`<section class="screen over"><h2>トーナメントの準備</h2><div class="panel conf cset">${rows}
+  ui.show(`<section class="screen over comp cset"><div class="head"><h2>トーナメントの準備</h2><span class="grow"></span><button class="btn" data-nav="back"><span>もどる</span></button><button class="btn primary" data-nav="go"><span>大会を始める</span></button></div><div class="list body conf fields">${rows}
     ${choice(h, 'draw', '組み合わせ', plan.draw ? 'y' : 'n', [['n', '決まった組'], ['y', '抽選']], (v) => { plan.draw = v === 'y'; cupSetup(); })}
-    <p>48か国が4か国ずつ12組で予選を戦い、32チームが決勝トーナメントへ進みます。決勝トーナメントの同点は、延長とPK戦で決めます。</p></div>
-    <div class="row"><button class="btn" data-nav="back"><span>もどる</span></button><button class="btn primary" data-nav="go"><span>大会を始める</span></button></div></section>`, h, title, document.querySelector('.cset') ? undefined : 'go');
+    <p>48か国が4か国ずつ12組で予選を戦い、32チームが決勝トーナメントへ進みます。決勝トーナメントの同点は、延長とPK戦で決めます。</p></div></section>`, h, title, document.querySelector('.cset') ? undefined : 'go');
 }
 function leagueSetup() {
   const h: Record<string, () => void> = {}, rows = common(h, leagueSetup), n = plan.ids.length;
@@ -468,11 +467,10 @@ function leagueSetup() {
   };
   h.pick = () => leaguePick();
   h.go = () => { save.league = newLeague(plan.me, plan.ids, plan.legs, plan.half, settings.skill, seed()); step(save.league); /* 初節が休みのこともある */ commit(); comp('league'); };
-  ui.show(`<section class="screen over"><h2>リーグ戦の準備</h2><div class="panel conf cset">${rows}
+  ui.show(`<section class="screen over comp cset"><div class="head"><h2>リーグ戦の準備</h2><span class="grow"></span><button class="btn" data-nav="back"><span>もどる</span></button><button class="btn primary" data-nav="go" ${n < 4 ? 'disabled' : ''}><span>リーグ戦を始める</span></button></div><div class="list body conf fields">${rows}
     ${choice(h, 'legs', '対戦の回数', String(plan.legs), [['1', '1回戦総当たり'], ['2', '2回戦総当たり']], (v) => { plan.legs = +v as 1 | 2; leagueSetup(); })}
     <div class="row"><span class="lab">参加国をおまかせ</span>${[4, 8, 12, 16, 20].map((k) => `<button class="btn ${n === k ? 'on' : ''}" data-nav="n${k}"><span>${k}</span></button>`).join('')}<button class="btn" data-nav="pick"><span>自分で選ぶ</span></button></div>
-    <p>${n < 4 ? '参加国を4〜20か国選んでください。' : `${n}か国、全${(n % 2 ? n : n - 1) * plan.legs}節：${plan.ids.map((i) => esc(teamOf(i).name)).join('、')}`}</p></div>
-    <div class="row"><button class="btn" data-nav="back"><span>もどる</span></button><button class="btn primary" data-nav="go" ${n < 4 ? 'disabled' : ''}><span>リーグ戦を始める</span></button></div></section>`, h, title, document.querySelector('.cset') ? undefined : n < 4 ? 'n8' : 'go');
+    <p>${n < 4 ? '参加国を4〜20か国選んでください。' : `${n}か国、全${(n % 2 ? n : n - 1) * plan.legs}節：${plan.ids.map((i) => esc(teamOf(i).name)).join('、')}`}</p></div></section>`, h, title, document.querySelector('.cset') ? undefined : n < 4 ? 'n8' : 'go');
 }
 function leaguePick() {
   const h: Record<string, () => void> = { back: leagueSetup }, n = plan.ids.length, l = YOMI.slice(0, 48);
@@ -482,6 +480,11 @@ function leaguePick() {
 
 // ───────── 記録とセーブ ─────────
 const when = (t: number) => new Date(t).toLocaleString('ja-JP', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+/** ブラウザに、このゲームのデータを勝手に消さないよう頼む。結果は「セーブ」の画面で伝える */
+let kept: boolean | null = null;
+const askKeep = () => { void (async () => { try { kept = !!(await navigator.storage?.persisted?.()) || !!(await navigator.storage?.persist?.()); } catch { kept = false; } })(); };
+const home = () => matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as { standalone?: boolean }).standalone === true;
+const keepNote = () => (kept || home() ? '' : '<br><b>ブラウザは、しばらく遊ばないと保存したデータを消すことがあります。</b>ホーム画面に追加するか、ときどきファイルに書き出しておくと安心です。');
 function records(tab: 'rec' | 'goal' | 'save', note = '') {
   const r = save.records, h: Record<string, () => void> = { back: title, rec: () => records('rec'), goal: () => records('goal'), save: () => records('save') };
   let body: string;
@@ -503,7 +506,7 @@ function records(tab: 'rec' | 'goal' | 'save', note = '') {
       const t = await x.text().catch(() => '');
       ask('このファイルを読み込みますか？', 'いまの大会、マイ選手、途中の試合、記録、編成、編集、育成が、ファイルの内容に置き換わります。', '読み込む', () => { let m = 'ファイルを読み込みました。'; try { importText(t); } catch { m = 'このファイルは読み込めませんでした。今のデータはそのままです。'; } records('save', m); }, () => records('save'));
     });
-    body = `<p class="note">大会・マイ選手・途中の試合・記録・編成・編集・育成は、進むたびに自動で保存しています。別に残しておきたいときに、保存枠やファイルを使ってください。</p>${slots}<div class="row"><button class="btn" data-nav="out"><span>ファイルに書き出す</span></button><button class="btn" data-nav="in"><span>ファイルから読み込む</span></button></div><p class="msg" role="status">${note}</p>`;
+    body = `<p class="note">大会・マイ選手・途中の試合・記録・編成・編集・育成は、進むたびに自動で保存しています。別に残しておきたいときに、保存枠やファイルを使ってください。${keepNote()}</p>${slots}<div class="row"><button class="btn" data-nav="out"><span>ファイルに書き出す</span></button><button class="btn" data-nav="in"><span>ファイルから読み込む</span></button></div><p class="msg" role="status">${note}</p>`;
   }
   const b = (i: string, n: string) => `<button class="btn ${i === tab ? 'on' : ''}" data-nav="${i}"><span>${n}</span></button>`;
   ui.show(`<section class="screen over comp"><div class="head"><h2>記録とセーブ</h2>${b('rec', '記録')}${b('goal', '通算得点')}${b('save', 'セーブ')}<span class="grow"></span><button class="btn primary" data-nav="back"><span>もどる</span></button></div><div class="list body">${body}</div></section>`, h, title, document.querySelector('.comp') ? undefined : 'back');
@@ -531,20 +534,28 @@ let editing = false;
 function choice<T extends string>(h: Record<string, () => void>, id: string, label: string, now: T, opts: [T, string][], set: (v: T) => void) {
   return `<div class="row"><span class="lab">${label}</span>${opts.map(([v, n]) => { h[`${id}-${v}`] = () => set(v); return `<button class="btn ${v === now ? 'on' : ''}" data-nav="${id}-${v}"><span>${n}</span></button>`; }).join('')}</div>`;
 }
+let cfgTab: 'play' | 'ctrl' | 'view' = 'ctrl';
 function config(back: () => void) {
-  const h: Record<string, () => void> = { back, keys: () => keys(() => config(back)), edit: () => editPad(() => config(back)), sound: () => sounds(() => config(back)) };
+  const h: Record<string, () => void> = { back, 't-play': () => { cfgTab = 'play'; config(back); }, 't-ctrl': () => { cfgTab = 'ctrl'; config(back); }, 't-view': () => { cfgTab = 'view'; config(back); }, keys: () => keys(() => config(back)), edit: () => editPad(() => config(back)), sound: () => sounds(() => config(back)) };
   const redo = () => { saveSettings(); config(back); };
-  const rows = [
-    choice(h, 'q', '画質', settings.quality, [['auto', '自動'], ['low', '軽い'], ['mid', '標準'], ['high', 'きれい']], (v) => { settings.quality = v; quality.apply(); redo(); }),
-    choice(h, 'radar', '全体マップ', settings.radar, [['off', 'なし'], ['small', '小さく'], ['big', '大きく']], (v) => { settings.radar = v; redo(); }),
-    `<div class="row two-in">${choice(h, 'sup', '必殺シュート', settings.special ? 'y' : 'n', [['y', 'あり'], ['n', 'なし']], (v) => { settings.special = v === 'y'; redo(); })}${choice(h, 'rep', 'ゴールのリプレイ', settings.replay ? 'y' : 'n', [['y', 'あり'], ['n', 'なし']], (v) => { settings.replay = v === 'y'; redo(); })}</div>`,
-    `<div class="row two-in">${choice(h, 'cam', '選手の大きさ', settings.cam, [['small', '小さい'], ['mid', 'ふつう'], ['big', '大きい']], (v) => { settings.cam = v; redo(); })}${choice(h, 'dash', 'ダッシュ', settings.dash, [['flick', 'はじく'], ['always', 'いつも'], ['far', '大きく倒す']], (v) => { settings.dash = v; redo(); })}</div>`,
-    choice(h, 'touch', 'スマホの操作', settings.touch, [['puni', 'なぞり操作'], ['pad', '画面のコントローラー']], (v) => { settings.touch = v; redo(); }),
-  ];
   const how = settings.touch === 'puni' ? `左半分をゆっくりなぞると小走り、${DASH_HOW[settings.dash]}。右半分はタップでパス、長押しでシュート、上へはじくとスルーパス、横へはじくとロングパス、下へはじくとヘディングダッシュ。` : `左のスティックで移動、右のボタンでパスやシュート。スティックをゆっくり倒すと小走り、${DASH_HOW[settings.dash]}。`;
-  ui.show(`<section class="screen over"><h2>設定</h2><div class="panel conf">${rows.join('')}<p>${how}</p>
-    <div class="row"><button class="btn" data-nav="sound"><span>音の設定</span></button><button class="btn" data-nav="edit" ${settings.touch === 'pad' ? '' : 'disabled'}><span>大きさ・位置・濃さを調整</span></button><button class="btn" data-nav="keys"><span>キーとパッドの割り当て</span></button></div></div>
-    <button class="btn primary" data-nav="back"><span>もどる</span></button></section>`, h, back, document.querySelector('.conf') ? undefined : 'back');
+  const body = cfgTab === 'play' ? [
+    choice(h, 'sup', '必殺シュート', settings.special ? 'y' : 'n', [['y', 'あり'], ['n', 'なし']], (v) => { settings.special = v === 'y'; redo(); }),
+    choice(h, 'rep', 'ゴールのリプレイ', settings.replay ? 'y' : 'n', [['y', 'あり'], ['n', 'なし']], (v) => { settings.replay = v === 'y'; redo(); }),
+    '<p>必殺シュートは、ゲージがたまった時にシュートを最大まで長押しすると打てます。</p>',
+  ] : cfgTab === 'ctrl' ? [
+    choice(h, 'touch', 'スマホの操作', settings.touch, [['puni', 'なぞり操作'], ['pad', '画面のコントローラー']], (v) => { settings.touch = v; redo(); }),
+    choice(h, 'dash', 'ダッシュ', settings.dash, [['flick', 'はじく'], ['always', 'いつも'], ['far', '大きく倒す']], (v) => { settings.dash = v; redo(); }),
+    `<p>${how}</p>`,
+    `<div class="row"><button class="btn" data-nav="edit" ${settings.touch === 'pad' ? '' : 'disabled'}><span>大きさ・位置・濃さを調整</span></button><button class="btn" data-nav="keys"><span>キーとパッドの割り当て</span></button></div>`,
+  ] : [
+    choice(h, 'q', '画質', settings.quality, [['auto', '自動'], ['low', '軽い'], ['mid', '標準'], ['high', 'きれい']], (v) => { settings.quality = v; quality.apply(); redo(); }),
+    choice(h, 'cam', '選手の大きさ', settings.cam, [['small', '小さい'], ['mid', 'ふつう'], ['big', '大きい']], (v) => { settings.cam = v; redo(); }),
+    choice(h, 'radar', '全体マップ', settings.radar, [['off', 'なし'], ['small', '小さく'], ['big', '大きく']], (v) => { settings.radar = v; redo(); }),
+    '<p>動きが重いときは、画質を「軽い」にしてください。試合の速さは変わりません。</p>',
+  ];
+  const tab = (i: typeof cfgTab, n: string) => `<button class="btn ${cfgTab === i ? 'on' : ''}" data-nav="t-${i}"><span>${n}</span></button>`;
+  ui.show(`<section class="screen over comp"><div class="head"><h2>設定</h2>${tab('play', '試合')}${tab('ctrl', '操作')}${tab('view', '画面')}<button class="btn" data-nav="sound"><span>音の設定</span></button><span class="grow"></span><button class="btn primary" data-nav="back"><span>もどる</span></button></div><div class="list body conf fields">${body.join('')}</div></section>`, h, back, document.querySelector('.fields') ? undefined : 'back');
 }
 /** 音量と、BGMに使うサウンドフォント */
 function sounds(back: () => void) {
@@ -560,10 +571,9 @@ function sounds(back: () => void) {
   h.lic = () => { sound.onStatus = () => {}; ui.show(`<section class="screen over"><h2>ライセンス</h2><div class="list lic">${esc(licenses)}</div><button class="btn primary" data-nav="b"><span>もどる</span></button></section>`, { b: redo }, redo); };
   h.inner = () => { sound.notice = ''; void sound.useBank(null).then(redo); };
   const info = () => [sound.notice, sound.status].filter(Boolean).join('　');
-  ui.show(`<section class="screen over"><h2>音の設定</h2><div class="panel conf snd">${rows}${hasVoice() ? '' : '<p>この端末には日本語の読み上げが入っていないため、実況の声は出ません。</p>'}
+  ui.show(`<section class="screen over comp"><div class="head"><h2>音の設定</h2><span class="grow"></span><button class="btn" data-nav="lic"><span>ライセンス</span></button><button class="btn primary" data-nav="back"><span>もどる</span></button></div><div class="list body conf fields snd">${rows}${hasVoice() ? '' : '<p>この端末には日本語の読み上げが入っていないため、実況の声は出ません。</p>'}
     <div class="row"><span class="lab">BGMの音色</span><span class="bank">${settings.bankName ? esc(settings.bankName) : '内蔵の音'}</span><button class="btn" data-nav="file"><span>SF2・SF3を読み込む</span></button><button class="btn" data-nav="inner" ${settings.bankName ? '' : 'disabled'}><span>内蔵に戻す</span></button></div>
-    <p>読み込んだファイルは、この端末の中だけに保存します。大きいファイルは準備に時間がかかります。</p><p data-status>${esc(info())}</p></div>
-    <div class="row"><button class="btn" data-nav="lic"><span>ライセンス</span></button><button class="btn primary" data-nav="back"><span>もどる</span></button></div></section>`, h, h.back, document.querySelector('.snd') ? undefined : 'back');
+    <p>読み込んだファイルは、この端末の中だけに保存します。大きいファイルは準備に時間がかかります。</p><p data-status>${esc(info())}</p></div></section>`, h, h.back, document.querySelector('.snd') ? undefined : 'back');
   sound.onStatus = () => { const e = document.querySelector('[data-status]'); if (e) e.textContent = info(); };
 }
 /** 画面上のコントローラーの調整。実物を指で動かす */
@@ -741,7 +751,12 @@ input.onUi = (a) => {
 };
 input.onLost = () => { if (live && !ui.open && !view.show) pause(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) { input.onLost(); if (net) { net.ls.sample(emptyPad); netSend(); } keepMid(); } });
-addEventListener('pagehide', () => { keepMid(); });
+addEventListener('pagehide', () => { if (!broken) keepMid(); });
+{ // iPhoneなどで、裏に回っている間に3D表示の準備が消されたとき。自動で戻らなければ案内する
+  const c = document.querySelector('canvas')!; let t = 0;
+  c.addEventListener('webglcontextlost', (e) => { e.preventDefault(); keepMid(); clearTimeout(t); const wait = () => { t = window.setTimeout(() => (document.hidden ? wait() : rescue(new Error('webgl'))), 4000); }; wait(); });
+  c.addEventListener('webglcontextrestored', () => clearTimeout(t));
+}
 const fit = () => { layoutStage(); view.resize(stage.w, stage.h); };
 addEventListener('resize', fit);
 touch.onPause = () => pause();
@@ -783,11 +798,32 @@ function readPad() {
   if (hold && (p.pass || p.shoot || p.through || p.long)) p.pass = p.shoot = p.through = p.long = false; else hold = false;
   return p;
 }
+/** 思わぬ不具合で止まりそうな時に、途中の試合を残して開き直せるようにする */
+let broken = false, faults = 0;
+function rescue(e: unknown) {
+  console.error(e);
+  if (broken) return;
+  broken = true;
+  if (net) { try { endNet(); } catch { /* 案内を優先 */ } }
+  const at = save.mid ? '途中の試合は、最後に自動保存した所から続けられます。' : '大会や記録は保存されています。';
+  document.getElementById('rescue')?.remove();
+  const d = document.createElement('div'); d.id = 'rescue'; d.setAttribute('role', 'alertdialog');
+  d.innerHTML = `<div><h2>うまく動かなくなりました</h2><p>ゲームを開き直してください。${at}</p><button class="btn primary"><span>開き直す</span></button></div>`;
+  d.querySelector('button')!.onclick = () => location.reload();
+  document.body.append(d); d.querySelector('button')!.focus();
+}
+/** 試合中は、15秒ごとに途中の状態を残す */
+let nextKeep = 15;
 function frame(now: number) {
+  if (broken) return;
   requestAnimationFrame(frame);
+  try { tick(now); faults = Math.max(0, faults - 0.02); } catch (e) { console.error(e); if (++faults >= 3) rescue(e); }
+}
+function tick(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000);
   const prev = last;
   last = now;
+  if (live && !paused && !ui.open && !net && match.phase === 'play' && (nextKeep -= dt) <= 0) { nextKeep = 15; keepMid(); }
   quality.measure(now - prev > 0 ? (now - prev) / 1000 : 0);
   input.poll(dt);
   if (ui.open) hold = true;
@@ -857,6 +893,7 @@ function frame(now: number) {
 }
 fit();
 title();
+addEventListener('pointerup', askKeep, { once: true }); addEventListener('keydown', askKeep, { once: true });
 addEventListener('keydown', (e) => online.key(e.key));
 requestAnimationFrame(frame);
 // 招待のリンクから開いたとき

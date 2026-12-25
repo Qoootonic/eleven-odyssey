@@ -3,15 +3,24 @@ import { HL, HW } from '../sim/const.ts';
 import type { Match } from '../sim/match.ts';
 import { clamp, hyp } from '../sim/util.ts';
 import { PlayersView } from './players.ts';
-import { buildStadium, disposeTree } from './stadium.ts';
+import { buildStadium, disposeTree, SUN, VENUES, type GrassId } from './stadium.ts';
 
 const BALL_R = 0.17;
 export const CURSOR_COLORS = ['#ffe03a', '#ff6f91'];
 
+function sky() {
+  const c = document.createElement('canvas'); c.width = 4; c.height = 256;
+  const g = c.getContext('2d')!, f = g.createLinearGradient(0, 0, 0, 256);
+  f.addColorStop(0, '#5fa6e0'); f.addColorStop(0.5, '#cfe5f3'); f.addColorStop(1, '#cfe5f3');
+  g.fillStyle = f; g.fillRect(0, 0, 4, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export class View {
   gl: THREE.WebGLRenderer;
   scene = new THREE.Scene();
-  cam = new THREE.PerspectiveCamera(33, 16 / 9, 1, 260);
+  cam = new THREE.PerspectiveCamera(33, 16 / 9, 1, 480);
   private sun = new THREE.DirectionalLight('#fff3dc', 2.7);
   private players = new PlayersView();
   private ball: THREE.Mesh;
@@ -25,14 +34,16 @@ export class View {
   private time = 0;
   /** タイトル画面などでゆっくり回り込む */
   attract = false;
+  /** 1=会場全体を見渡す、0=試合の視点 */
+  wide = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = THREE.PCFShadowMap;
     this.gl.toneMapping = THREE.NoToneMapping;
-    this.scene.background = new THREE.Color('#9fd0f2');
-    this.scene.fog = new THREE.Fog('#a9d3ef', 90, 230);
+    this.scene.background = sky();
+    this.scene.fog = new THREE.Fog('#bcd9ec', 130, 460);
     this.scene.add(new THREE.HemisphereLight('#dcecff', '#5d8a55', 1.75));
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -68,12 +79,17 @@ export class View {
     this.scene.add(this.ball);
   }
 
-  setMatch(m: Match) {
+  setMatch(m: Match, venue: number, grass: GrassId) {
     this.match = m;
-    if (this.stadium) { this.scene.remove(this.stadium); disposeTree(this.stadium); }
-    this.stadium = buildStadium([m.teams[0].data.kit.shirt, (m.opts.useAway ? m.teams[1].data.away : m.teams[1].data.kit).shirt]);
-    this.scene.add(this.stadium);
+    this.setVenue(venue, grass);
     this.look.set(m.ball.x, 0, m.ball.z * 0.5);
+  }
+
+  setVenue(venue: number, grass: GrassId) {
+    const m = this.match!;
+    if (this.stadium) { this.scene.remove(this.stadium); disposeTree(this.stadium); }
+    this.stadium = buildStadium([m.teams[0].data.kit.shirt, (m.opts.useAway ? m.teams[1].data.away : m.teams[1].data.kit).shirt], VENUES[venue], grass);
+    this.scene.add(this.stadium);
   }
 
   resize(w: number, h: number) {
@@ -106,7 +122,7 @@ export class View {
     this.land.visible = showLand;
     for (const t of [0, 1]) {
       const r = this.rings[t], c = m.p[m.ctrl[t].cur];
-      r.visible = m.teams[t].human && !!c && !c.off && m.phase !== 'goal' && !this.attract;
+      r.visible = m.teams[t].human && !!c && !c.off && m.phase !== 'goal' && !this.attract && this.wide < 0.3;
       if (r.visible) { const q = this.players.pos[c.id]; r.position.x = q.x; r.position.z = q.z; r.rotation.y = -c.face; }
     }
 
@@ -123,10 +139,17 @@ export class View {
     this.zoom += ((sc ? 1 : wide ? -0.32 : 0) - this.zoom) * (cut ? 1 : 1 - Math.exp(-2.5 * dt));
     const h = 24 - this.zoom * 12, dist = 34 - this.zoom * 17;
     const sway = this.attract ? Math.sin(this.time * 0.12) * 14 : 0;
-    this.cam.position.set(this.look.x + sway, h, this.look.z + dist);
-    this.cam.lookAt(this.look.x, 0.8, this.look.z);
-    this.sun.target.position.set(this.look.x, 0, this.look.z - 3);
-    this.sun.position.set(this.look.x - 26, 56, this.look.z + 14);
+    // 奥のサイドではほんの少し視線を上げ、スタンドも画面に入れる
+    const up = 0.8 + clamp((-this.look.z - 6) / 18, 0, 1) * 4.5 * (1 - this.zoom);
+    const w = this.wide * this.wide * (3 - 2 * this.wide), mix = (a: number, c: number) => a + (c - a) * w;
+    this.cam.position.set(mix(this.look.x + sway, Math.sin(this.time * 0.2) * 9), mix(h, 31), mix(this.look.z + dist, 82));
+    this.cam.lookAt(mix(this.look.x, 0), mix(up, 5), mix(this.look.z, -22));
+    // 会場を見渡す時は影の範囲も広げる
+    const wide2 = this.wide > 0.02 ? 1.75 : 1, sc2 = this.sun.shadow.camera;
+    if (sc2.right !== 42 * wide2) { sc2.left = -42 * wide2; sc2.right = 42 * wide2; sc2.top = 32 * wide2; sc2.bottom = -32 * wide2; sc2.updateProjectionMatrix(); }
+    const sx = wide2 > 1 ? 0 : this.look.x, sz = wide2 > 1 ? 0 : this.look.z - 3;
+    this.sun.target.position.set(sx, 0, sz);
+    this.sun.position.set(sx + SUN[0], SUN[1], sz + SUN[2]);
     this.gl.render(this.scene, this.cam);
   }
 

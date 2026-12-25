@@ -11,25 +11,125 @@ function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => 
   return t;
 }
 
-function grass() {
-  const W = HL * 2 + 24, H = HW * 2 + 20;
-  const tex = canvasTex(2048, 1400, (g) => {
-    const px = 2048 / W;
-    g.fillStyle = '#3c8f3a'; g.fillRect(0, 0, 2048, 1400);
-    const n = 18, sw = (HL * 2) / n;
-    for (let i = 0; i < n; i++) {
-      g.fillStyle = i % 2 ? '#47a043' : '#3b9139';
-      g.fillRect((12 + i * sw) * px, 0, sw * px + 1, 1400);
+export type GrassId = 'stripe' | 'check' | 'diagonal' | 'ring' | 'worn';
+export const GRASSES: { id: GrassId; name: string }[] = [
+  { id: 'stripe', name: '縦じま' }, { id: 'check', name: '市松' }, { id: 'diagonal', name: 'ななめ' }, { id: 'ring', name: '円もよう' }, { id: 'worn', name: '使い込んだ芝' },
+];
+/** 注視点から見た太陽の方向 */
+export const SUN = [-26, 56, 17] as const;
+interface Tier { rows: number; rise: number; run: number; d: number; y: number }
+export interface Venue {
+  name: string; note: string;
+  /** スタンド最前列がつくる角丸の四角（中心からの距離と角の半径） */
+  hx: number; hz: number; r: number;
+  tiers: Tier[]; seats: [string, string]; text: string; crowd: number;
+  roof: boolean; track: boolean; trees: boolean;
+  turf: [string, string]; ground: string; grass: GrassId;
+}
+export const VENUES: Venue[] = [
+  { name: '蒼天スタジアム', note: '客席が近い球技専用', hx: 62, hz: 42, r: 11, crowd: 0.86, roof: true, track: false, trees: false,
+    tiers: [{ rows: 13, rise: 0.5, run: 0.85, d: 0, y: 1.5 }, { rows: 15, rise: 0.72, run: 0.85, d: 13, y: 11 }],
+    seats: ['#e8ecf2', '#c3ccda'], text: 'ELEVEN', turf: ['#5a9a35', '#48852b'], ground: '#3d6b45', grass: 'stripe' },
+  { name: '潮風総合競技場', note: '赤い陸上トラックの大型競技場', hx: 80, hz: 56, r: 46, crowd: 0.42, roof: true, track: true, trees: false,
+    tiers: [{ rows: 12, rise: 0.48, run: 0.9, d: 0, y: 2 }, { rows: 17, rise: 0.74, run: 0.9, d: 13.5, y: 11.5 }],
+    seats: ['#8e9fd0', '#b9c2da'], text: 'ODYSSEY', turf: ['#5f9431', '#527f2a'], ground: '#4d8a66', grass: 'check' },
+  { name: '緑丘グラウンド', note: '木々に囲まれた小さな会場', hx: 61, hz: 41, r: 14, crowd: 0.6, roof: false, track: false, trees: true,
+    tiers: [{ rows: 8, rise: 0.46, run: 0.9, d: 0, y: 1.2 }],
+    seats: ['#3f7f5a', '#d9d3bd'], text: '', turf: ['#6c9739', '#5d8631'], ground: '#5f7d3f', grass: 'worn' },
+];
+
+/** 角丸の四角の輪郭。手前の中央から左回りに一周し、外向きの法線を持つ */
+interface PathP { x: number; z: number; nx: number; nz: number }
+function loop(hx: number, hz: number, r: number): PathP[] {
+  const o: PathP[] = [];
+  const seg = (x0: number, z0: number, x1: number, z1: number, nx: number, nz: number) => {
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 4));
+    for (let i = 0; i < n; i++) o.push({ x: x0 + ((x1 - x0) * i) / n, z: z0 + ((z1 - z0) * i) / n, nx, nz });
+  };
+  const arc = (cx: number, cz: number, a0: number) => {
+    const n = Math.max(6, Math.ceil(r / 2.6));
+    for (let i = 0; i < n; i++) { const a = a0 + (i / n) * (Math.PI / 2), c = Math.cos(a), q = Math.sin(a); o.push({ x: cx + c * r, z: cz + q * r, nx: c, nz: q }); }
+  };
+  const X = hx - r, Z = hz - r;
+  seg(0, hz, -X, hz, 0, 1); arc(-X, Z, Math.PI / 2);
+  seg(-hx, Z, -hx, -Z, -1, 0); arc(-X, -Z, Math.PI);
+  seg(-X, -hz, X, -hz, 0, -1); arc(X, -Z, Math.PI * 1.5);
+  seg(hx, -Z, hx, Z, 1, 0); arc(X, Z, 0);
+  seg(X, hz, 0, hz, 0, 1);
+  o.push(o[0]);
+  return o;
+}
+/** 断面 [外へのずれ, 高さ] の列を輪郭に沿って伸ばした面 */
+function sweep(path: PathP[], prof: [number, number][], lift: (p: PathP) => number = () => 0, uvLen = 0) {
+  const pos: number[] = [], uv: number[] = [];
+  let u = 0;
+  for (let i = 0; i + 1 < path.length; i++) {
+    const a = path[i], b = path[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z), u1 = u + (uvLen ? L / uvLen : 0);
+    for (let j = 0; j + 1 < prof.length; j++) {
+      const v = (p: PathP, k: number) => [p.x + p.nx * prof[k][0], prof[k][1] + lift(p), p.z + p.nz * prof[k][0]];
+      pos.push(...v(a, j), ...v(b, j), ...v(b, j + 1), ...v(a, j), ...v(b, j + 1), ...v(a, j + 1));
+      uv.push(u, j, u1, j, u1, j + 1, u, j, u1, j + 1, u, j + 1);
     }
-    // 芝のムラ
-    for (let i = 0; i < 42000; i++) {
-      g.fillStyle = Math.random() < 0.5 ? 'rgba(20,60,20,.06)' : 'rgba(210,240,150,.045)';
-      g.fillRect(Math.random() * 2048, Math.random() * 1400, 1 + Math.random() * 3, 2 + Math.random() * 5);
+    u = u1;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+function turf(v: Venue, id: GrassId) {
+  // トラックの内側、または客席の手前まで
+  const hx = v.track ? 66 : HL + 6.5, hz = v.track ? 42 : HW + 5.6, r = v.track ? 32 : 2;
+  const [light, dark] = v.turf, W = 2048, H = 1400, px = W / (hx * 2);
+  const tex = canvasTex(W, H, (g) => {
+    g.fillStyle = dark; g.fillRect(0, 0, W, H);
+    g.translate(W / 2, H / 2); g.scale(px, H / (hz * 2));
+    g.fillStyle = light;
+    const w = 5.25;
+    if (id === 'stripe' || id === 'worn') { g.globalAlpha = id === 'worn' ? 0.4 : 1; for (let i = -10; i < 10; i += 2) g.fillRect(i * (HL / 9), -hz, HL / 9, hz * 2); }
+    else if (id === 'check') { // 縦横に刈った、淡い重なり
+      g.globalAlpha = 0.55;
+      for (let i = -14; i < 14; i += 2) g.fillRect(i * w, -hz, w, hz * 2);
+      for (let i = -9; i < 9; i += 2) g.fillRect(-hx, i * w + w / 2, hx * 2, w);
+    } else if (id === 'diagonal') { g.save(); g.rotate(0.62); for (let i = -24; i < 24; i += 2) g.fillRect(i * w, -110, w, 220); g.restore(); }
+    else for (let i = 20; i > 0; i--) { g.fillStyle = i % 2 ? light : dark; g.beginPath(); g.arc(0, 0, i * 4.575, 0, Math.PI * 2); g.fill(); }
+    g.globalAlpha = 1;
+    // 色のムラ
+    for (let i = 0; i < 700; i++) {
+      const x = (Math.random() * 2 - 1) * hx, z = (Math.random() * 2 - 1) * hz, q = 1.5 + Math.random() * 5;
+      const c = Math.random() < 0.5 ? '30,60,10' : '190,190,80', f = g.createRadialGradient(x, z, 0, x, z, q);
+      f.addColorStop(0, `rgba(${c},.075)`); f.addColorStop(1, `rgba(${c},0)`);
+      g.fillStyle = f; g.fillRect(x - q, z - q, q * 2, q * 2);
+    }
+    if (id === 'worn') { // ゴール前や中央の擦れ
+      const wear = (x: number, z: number, sx: number, sz: number, n: number) => { for (let i = 0; i < n; i++) {
+        const a = Math.random() * 6.28, d = Math.sqrt(Math.random()), q = 0.5 + Math.random() * 1.6, X = x + Math.cos(a) * d * sx, Z = z + Math.sin(a) * d * sz, f = g.createRadialGradient(X, Z, 0, X, Z, q);
+        f.addColorStop(0, 'rgba(164,138,82,.2)'); f.addColorStop(1, 'rgba(164,138,82,0)'); g.fillStyle = f; g.fillRect(X - q, Z - q, q * 2, q * 2);
+      } };
+      for (const s of [-1, 1]) { wear(s * (HL - 2), 0, 4.5, 5, 130); wear(s * (HL - 11), 0, 4, 5, 60); }
+      wear(0, 0, 7, 6, 90); wear(0, -HW, 30, 1.6, 120);
     }
   });
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshLambertMaterial({ map: tex }));
-  m.rotation.x = -Math.PI / 2;
-  m.receiveShadow = true;
+  // 近くで見える葉の細かい模様（遠くでは自然に消える）
+  const fine = canvasTex(256, 256, (g) => {
+    g.fillStyle = '#808080'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 5200; i++) { const c = 70 + Math.random() * 125; g.strokeStyle = `rgba(${c},${c},${c},.5)`; const x = Math.random() * 256, y = Math.random() * 256; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.random() * 4 - 2, y - 3 - Math.random() * 6); g.stroke(); }
+  });
+  fine.wrapS = fine.wrapT = THREE.RepeatWrapping; fine.colorSpace = THREE.NoColorSpace;
+  const mat = new THREE.MeshLambertMaterial({ map: tex });
+  mat.addEventListener('dispose', () => fine.dispose());
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.fine = { value: fine };
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D fine;')
+      .replace('#include <map_fragment>', `#include <map_fragment>\nvec2 gp = vMapUv * vec2(${(hx * 2).toFixed(1)}, ${(hz * 2).toFixed(1)});\nfloat blade = texture2D(fine, gp / 3.1).r, tuft = texture2D(fine, vec2(gp.y, -gp.x) / 17.0).r;\ndiffuseColor.rgb *= (0.55 + 0.9 * blade) * (0.72 + 0.56 * tuft);`);
+  };
+  const sh = new THREE.Shape(loop(hx, hz, r).slice(0, -1).map((p) => new THREE.Vector2(p.x, -p.z)));
+  const geo = new THREE.ShapeGeometry(sh), p = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / (hx * 2) + 0.5, p.getY(i) / (hz * 2) + 0.5);
+  const m = new THREE.Mesh(geo, mat);
+  m.rotation.x = -Math.PI / 2; m.receiveShadow = true;
   return m;
 }
 
@@ -105,58 +205,110 @@ function goals() {
 
 const hash = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
 
-/** スタンドと観客。色は両チームのユニフォームから */
-function stands(cols: string[]) {
+/** 客席・屋根・トラック・看板。観客の色は両チームのユニフォームから */
+function surroundings(v: Venue, cols: string[]) {
   const g = new THREE.Group();
-  const conc = new THREE.MeshLambertMaterial({ color: '#8391a6' }), dark = new THREE.MeshLambertMaterial({ color: '#33415c' }), roofM = new THREE.MeshLambertMaterial({ color: '#e9eef5' });
-  const people: { x: number; y: number; z: number; r: number; side: number }[] = [];
-  const ROWS = 20, RISE = 0.62, RUN = 0.95;
-  const side = (len: number, place: (u: number, depth: number) => [number, number], rot: number, k: number) => {
-    const holder = new THREE.Group();
-    // 階段状の断面を押し出す
-    const sh = new THREE.Shape();
-    sh.moveTo(0, 0); sh.lineTo(0, 1.6);
-    for (let r = 0; r < ROWS; r++) { sh.lineTo((r + 1) * RUN, 1.6 + r * RISE); sh.lineTo((r + 1) * RUN, 1.6 + (r + 1) * RISE); }
-    sh.lineTo(ROWS * RUN, 0);
-    const geo = new THREE.ExtrudeGeometry(sh, { depth: len, bevelEnabled: false });
-    const m = new THREE.Mesh(geo, conc);
-    m.position.z = -len / 2;
-    holder.add(m);
-    const top = 1.6 + ROWS * RISE;
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.6, 8, len), dark);
-    wall.position.set(ROWS * RUN + 0.3, top + 2, 0); holder.add(wall);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(ROWS * RUN * 0.8, 0.4, len), roofM);
-    roof.position.set(ROWS * RUN * 0.62, top + 6.4, 0); roof.rotation.z = -0.07; holder.add(roof);
-    const [px, pz] = place(0, 0);
-    holder.position.set(px, 0, pz); holder.rotation.y = rot;
-    g.add(holder);
-    for (let r = 0; r < ROWS; r++) for (let i = 0; i < len / 0.78; i++) {
-      const s = r * 311 + i * 7.7 + k * 97;
-      if (hash(s) < 0.13) continue;
-      const u = -len / 2 + 0.4 + i * 0.78 + (hash(s + 1) - 0.5) * 0.2;
-      const [x, z] = place(u, (r + 0.45) * RUN);
-      people.push({ x, y: 1.6 + r * RISE, z, r: hash(s + 2), side: u });
+  const lam = (color: string, side: THREE.Side = THREE.DoubleSide) => new THREE.MeshLambertMaterial({ color, side });
+  const add = (geo: THREE.BufferGeometry, m: THREE.Material, y = 0) => { const o = new THREE.Mesh(geo, m); o.position.y = y; g.add(o); return o; };
+  const full = loop(v.hx, v.hz, v.r);
+  const bowl = full.filter((p) => p.z < Math.min(v.hz - v.r + 1, 40)); // 手前はカメラの場所なので空ける
+  const conc = lam('#aeb6c2'), dark = lam('#4c5a75');
+
+  // 階段状の客席
+  const last = v.tiers[v.tiers.length - 1], seats: { x: number; y: number; z: number; ry: number; u: number; row: number; top: boolean; far: boolean }[] = [];
+  for (const t of v.tiers) {
+    const prof: [number, number][] = [[t.d, t === v.tiers[0] ? 0 : t.y - 2.6], [t.d, t.y]];
+    for (let r = 0; r < t.rows; r++) prof.push([t.d + (r + 1) * t.run, t.y + r * t.rise], [t.d + (r + 1) * t.run, t.y + (r + 1) * t.rise]);
+    add(sweep(bowl, prof), conc);
+    for (let r = 0; r < t.rows; r++) {
+      const d = t.d + (r + 0.7) * t.run;
+      let carry = 0.4;
+      for (let i = 0; i + 1 < bowl.length; i++) {
+        const a = bowl[i], b = bowl[i + 1], ax = a.x + a.nx * d, az = a.z + a.nz * d, bx = b.x + b.nx * d, bz = b.z + b.nz * d, L = Math.hypot(bx - ax, bz - az);
+        for (; carry < L; carry += 0.86) {
+          const k = carry / L, x = ax + (bx - ax) * k, z = az + (bz - az) * k, far = a.nz < -0.99;
+          if (Math.abs((far ? x : z) % 14) < 0.7) continue; // 通路
+          seats.push({ x, y: t.y + r * t.rise, z, ry: Math.atan2(-(a.nx + b.nx), -(a.nz + b.nz)), u: x, row: r / t.rows, top: t === last, far });
+        }
+        carry -= L;
+      }
     }
-  };
-  side(118, (u, d) => [u, -HW - 7.5 - d], Math.PI / 2, 1);
-  side(74, (u, d) => [HL + 9 + d, u], 0, 2);
-  side(74, (u, d) => [-HL - 9 - d, u], Math.PI, 3);
-  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.8, 0.3), new THREE.MeshLambertMaterial(), people.length);
-  const heads = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.16, 0), new THREE.MeshLambertMaterial(), people.length);
-  const mt = new THREE.Matrix4(), c = new THREE.Color();
-  const neutral = ['#f2f2f2', '#2d3a55', '#c9d3df', '#5d6b80', '#e7c9a0'];
-  const skins = ['#f0c7a2', '#d9a77d', '#a8724a', '#6f4a31'];
-  people.forEach((p, i) => {
-    mt.makeTranslation(p.x, p.y + 0.42, p.z); mesh.setMatrixAt(i, mt);
-    mt.makeTranslation(p.x, p.y + 0.95, p.z); heads.setMatrixAt(i, mt);
-    const home = p.side * (p.x > HL ? -1 : 1) < (p.x < -HL ? 99 : p.x > HL ? -99 : 12);
-    c.set(p.r < 0.68 ? cols[home ? 0 : 1] : neutral[Math.floor(hash(i) * neutral.length)]).multiplyScalar(0.75 + hash(i * 3) * 0.35);
-    mesh.setColorAt(i, c);
-    heads.setColorAt(i, c.set(skins[Math.floor(hash(i * 5) * 4)]));
+  }
+  const back = last.d + last.rows * last.run, topY = last.y + last.rows * last.rise;
+  add(sweep(bowl, [[back, topY], [back + 0.2, topY + 1.4], [back + 0.4, 0]]), dark);
+  if (v.tiers.length > 1) { const t = v.tiers[0], e = t.d + t.rows * t.run; add(sweep(bowl, [[e, t.y + t.rows * t.rise], [last.d + 2.5, t.y + t.rows * t.rise]]), dark); }
+
+  // 座席の色で描く文字
+  const ink = document.createElement('canvas'); ink.width = 1024; ink.height = 128;
+  const ig = ink.getContext('2d', { willReadFrequently: true })!, wide = (v.hx - v.r) * 1.5 + (v.r > 30 ? 24 : 0);
+  if (v.text) {
+    ig.font = '900 132px "Arial Black",Arial,sans-serif'; ig.textBaseline = 'alphabetic'; ig.fillStyle = '#fff';
+    const L = [...v.text];
+    L.forEach((c, i) => { const w = ig.measureText(c).width; ig.save(); ig.translate(((i + 0.5) * 1024) / L.length, 112); ig.scale(Math.min(1.25, 122 / w), 1.1); ig.fillText(c, -w / 2, 0); ig.restore(); });
+  }
+  const bits = ig.getImageData(0, 0, 1024, 128).data;
+  const seat = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.68, 0.62).rotateX(-0.28).translate(0, 0.33, 0), lam('#ffffff'), seats.length);
+  const mt = new THREE.Matrix4(), c = new THREE.Color(), people: typeof seats = [];
+  seats.forEach((q, i) => {
+    mt.makeRotationY(q.ry).setPosition(q.x, q.y, q.z); seat.setMatrixAt(i, mt);
+    const px = Math.floor((q.u / wide + 0.5) * 1024), py = Math.floor((1 - q.row) * 127);
+    const lit = q.top && q.far && px >= 0 && px < 1024 && bits[(py * 1024 + px) * 4 + 3] > 120;
+    const band = Math.floor((q.far ? q.x + 200 : q.z + 200) / 14) % 2;
+    seat.setColorAt(i, lit ? c.set('#d2433f') : c.set(v.seats[band]).multiplyScalar(0.92 + hash(i) * 0.12));
+    if (hash(i * 1.7) < v.crowd * (lit ? 0.12 : q.top && v.text && q.far ? 0.5 : 1)) people.push(q);
   });
-  g.add(mesh, heads);
-  // 看板
-  const words = ['ELEVEN ODYSSEY', '蒼天スタジアム', 'KICK THE SKY', 'イレブン・オデッセイ', 'SORA SPORTS', '星波サイダー'];
+  const body = new THREE.InstancedMesh(new THREE.BoxGeometry(0.44, 0.72, 0.3), lam('#ffffff', THREE.FrontSide), people.length);
+  const head = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.15, 0), lam('#ffffff', THREE.FrontSide), people.length);
+  const neutral = ['#f2f2f2', '#2d3a55', '#c9d3df', '#5d6b80', '#e7c9a0'], skins = ['#f0c7a2', '#d9a77d', '#a8724a', '#6f4a31'];
+  people.forEach((p, i) => {
+    const nx = Math.sin(p.ry) * 0.28, nz = Math.cos(p.ry) * 0.28;
+    mt.makeRotationY(p.ry).setPosition(p.x + nx, p.y + 0.5, p.z + nz); body.setMatrixAt(i, mt);
+    mt.setPosition(p.x + nx, p.y + 1, p.z + nz); head.setMatrixAt(i, mt);
+    body.setColorAt(i, c.set(hash(i * 2.3) < 0.62 ? cols[p.x < 10 ? 0 : 1] : neutral[Math.floor(hash(i) * 5)]).multiplyScalar(0.75 + hash(i * 3) * 0.35));
+    head.setColorAt(i, c.set(skins[Math.floor(hash(i * 5) * 4)]));
+  });
+  g.add(seat, body, head);
+
+  if (v.roof) { // 中央が高い屋根と、縁の骨組み
+    const H = topY + 6.5, lift = (p: PathP) => (p.nz < -0.5 ? 3.5 * Math.max(0, 1 - (p.x / v.hx) ** 2) : 0), inn = last.d - 3;
+    add(sweep(bowl, [[inn, H + 2.6], [back + 1.5, H + 0.6], [back + 1.5, H]], lift), new THREE.MeshBasicMaterial({ color: '#cfd7e2', side: THREE.DoubleSide }));
+    add(sweep(bowl, [[inn + 0.6, H - 0.2], [back + 1.4, H - 0.2]], lift), new THREE.MeshBasicMaterial({ color: '#5d6a80', side: THREE.DoubleSide }));
+    const tr = canvasTex(128, 128, (q) => { q.strokeStyle = '#fff'; q.lineWidth = 9; q.strokeRect(0, 4, 128, 120); q.beginPath(); q.moveTo(0, 124); q.lineTo(64, 4); q.lineTo(128, 124); q.stroke(); });
+    tr.wrapS = tr.wrapT = THREE.RepeatWrapping;
+    add(sweep(bowl, [[inn, H - 0.4], [inn, H + 2.6]], lift, 3), new THREE.MeshLambertMaterial({ map: tr, alphaTest: 0.4, side: THREE.DoubleSide }));
+    add(sweep(bowl, [[back + 0.6, topY], [back + 0.6, H]], lift, 3), new THREE.MeshLambertMaterial({ map: tr, color: '#c6cfdb', alphaTest: 0.4, side: THREE.DoubleSide }));
+  } else for (const x of [-44, 44]) { // 照明塔
+    const z = -v.hz - back - 5;
+    const pole = add(new THREE.CylinderGeometry(0.3, 0.5, 26, 8), lam('#d5dbe3')); pole.position.set(x, 13, z);
+    const lamp = add(new THREE.BoxGeometry(7, 3.4, 0.7), lam('#f6f8fb')); lamp.position.set(x, 27, z);
+  }
+  if (v.roof) { // 手前の屋根がピッチの隅に落とす影。影だけを作る見えない板
+    const sh = new THREE.Shape(), h = 35, ex = SUN[0] * (h / SUN[1]), ez = SUN[2] * (h / SUN[1]);
+    sh.moveTo(-90, -70);
+    for (let x = -90; x <= 24; x += 6) sh.lineTo(x, -(17 + 21 * ((x + 60) / 70) ** 2 * Math.sign(x + 60) * (x < -60 ? 0 : 1)));
+    sh.lineTo(24, -70);
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }));
+    m.position.set(ex, h, ez); m.castShadow = true; g.add(m);
+  }
+  if (v.trees) {
+    const n = 230, crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), lam('#ffffff', THREE.FrontSide), n);
+    const outer = loop(v.hx + back + 9, v.hz + back + 9, v.r + 12).filter((p) => p.z < 45);
+    for (let i = 0; i < n; i++) {
+      const p = outer[Math.floor(hash(i) * outer.length)], d = hash(i + 0.3) * 26, q = 3.2 + hash(i + 0.7) * 3.4;
+      mt.makeScale(q, q * 1.25, q).setPosition(p.x + p.nx * d + hash(i * 9) * 5 - 2.5, q * 0.95, p.z + p.nz * d);
+      crown.setMatrixAt(i, mt); crown.setColorAt(i, c.set(['#3f7a35', '#548c3b', '#2f6535', '#6d9a42'][i % 4]).multiplyScalar(0.85 + hash(i * 3) * 0.3));
+    }
+    g.add(crown);
+  }
+  if (v.track) { // 8レーン
+    const lane = loop(66, 42, 32), w = 1.22;
+    add(sweep(lane, [[0.3, 0], [0.3 + w * 8, 0]]), lam('#b5523c'), -0.02).receiveShadow = true;
+    const white = lam('#f3e9e2');
+    for (let i = 0; i <= 8; i++) add(sweep(lane, [[0.26 + i * w, 0], [0.36 + i * w, 0]]), white, 0.012);
+  }
+
+  // 看板。言葉はすべて架空のもの
+  const words = ['ELEVEN ODYSSEY', v.name, 'KICK THE SKY', 'イレブン・オデッセイ', 'SORA SPORTS', '星波サイダー'];
   const bg = ['#ffffff', '#ffce2e', '#e8412f', '#10245c', '#19a7c9', '#ffffff'], fg = ['#10245c', '#10245c', '#ffffff', '#ffce2e', '#ffffff', '#e8412f'];
   const ad = canvasTex(4096, 128, (q) => words.forEach((s, i) => {
     const w = 4096 / 6;
@@ -164,23 +316,24 @@ function stands(cols: string[]) {
     q.fillStyle = fg[i]; q.font = 'italic 900 74px "Hiragino Sans","Noto Sans JP",sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle';
     q.fillText(s, (i + 0.5) * w, 68, w - 60);
   }));
-  ad.wrapS = THREE.RepeatWrapping;
   const board = (len: number, x: number, z: number, rot: number) => {
-    const t = ad.clone(); t.repeat.x = len / 54; t.needsUpdate = true;
-    const b = new THREE.Mesh(new THREE.PlaneGeometry(len, 1.05), new THREE.MeshLambertMaterial({ map: t, side: THREE.DoubleSide }));
+    const geo = new THREE.PlaneGeometry(len, 1.05), uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, (uv.getX(i) * len) / 54);
+    const b = new THREE.Mesh(geo, adm);
     b.position.set(x, 0.55, z); b.rotation.y = rot; g.add(b);
   };
-  board(112, 0, -HW - 5, 0);
-  for (const s of [-1, 1]) { board(28, s * (HL + 5.5), -20, -s * Math.PI / 2); board(28, s * (HL + 5.5), 20, -s * Math.PI / 2); }
+  ad.wrapS = THREE.RepeatWrapping;
+  const adm = new THREE.MeshLambertMaterial({ map: ad, side: THREE.DoubleSide }), e = v.track ? 18 : 26;
+  board(v.track ? 81 : 108, 0, -HW - 5, 0);
+  for (const s of [-1, 1]) for (const q of [-1, 1]) board(e, s * (HL + 5.5), q * (e / 2 + 6), -s * Math.PI / 2);
   // 外周の地面
-  const gr = new THREE.Mesh(new THREE.PlaneGeometry(260, 200), new THREE.MeshLambertMaterial({ color: '#4b6b55' }));
-  gr.rotation.x = -Math.PI / 2; gr.position.y = -0.05; g.add(gr);
+  const gr = add(new THREE.PlaneGeometry(420, 340).rotateX(-Math.PI / 2), lam(v.ground), -0.06); gr.receiveShadow = true;
   return g;
 }
 
-export function buildStadium(cols: string[]) {
+export function buildStadium(cols: string[], v: Venue, grass: GrassId) {
   const g = new THREE.Group();
-  g.add(grass(), lines(), goals(), stands(cols));
+  g.add(turf(v, grass), lines(), goals(), surroundings(v, cols));
   return g;
 }
 export function disposeTree(o: THREE.Object3D) {

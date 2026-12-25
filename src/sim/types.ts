@@ -36,6 +36,8 @@ export interface Pad {
   shoot: boolean;
   through: boolean;
   long: boolean;
+  /** フリックなど、押した瞬間に強さが決まる入力（0〜1） */
+  power?: number;
 }
 export const emptyPad = (): Pad => ({ mx: 0, mz: 0, dash: false, pass: false, shoot: false, through: false, long: false });
 

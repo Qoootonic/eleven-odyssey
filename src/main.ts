@@ -5,6 +5,9 @@ import { GRASSES, VENUES, type GrassId } from './render/stadium.ts';
 import { View } from './render/view.ts';
 import { DT, MAX_SUBS } from './sim/const.ts';
 import { Match } from './sim/match.ts';
+import { Touch } from './input/touch.ts';
+import { DEFAULT_POS, saveSettings, settings } from './settings.ts';
+import { layoutStage, stage } from './ui/stage.ts';
 import type { PlayerData, TeamData } from './sim/types.ts';
 import { esc, Nav } from './ui/dom.ts';
 import { Hud } from './ui/hud.ts';
@@ -12,6 +15,9 @@ import { Hud } from './ui/hud.ts';
 const ui = new Nav(document.getElementById('ui')!);
 const hud = new Hud(document.getElementById('hud')!);
 const input = new Input();
+const touch = new Touch(document.getElementById('touch')!);
+input.touch = touch;
+layoutStage();
 let view: View;
 try { view = new View(document.getElementById('view') as HTMLCanvasElement); } catch (e) {
   ui.show('<section class="screen over"><h2>3D表示を始められませんでした</h2><p>ブラウザの設定で「ハードウェアアクセラレーション（WebGL）」を有効にしてから、開き直してください。</p></section>', {});
@@ -36,9 +42,9 @@ function title() {
   if (live || !match) demo();
   ui.show(`<section class="screen title"><h1 class="logo">ELEVEN<br>ODYSSEY<small>イレブン・オデッセイ</small></h1>
     <div class="menu"><button class="btn primary" data-nav="play"><span>試合をする</span></button>
-    <button class="btn" data-nav="keys"><span>操作とボタン設定</span></button>
-    <span class="keys">矢印キー／スティックで選び、<kbd>${esc(keyName(input.bind.key.pass))}</kbd><kbd>${esc(padName(input.bind.pad.pass))}</kbd>で決定</span></div></section>`,
-  { play: setup, keys: () => keys(title) }, null);
+    <button class="btn" data-nav="config"><span>設定</span></button>
+    <span class="keys" ${input.device === 'touch' ? 'hidden' : ''}>矢印キー／スティックで選び、<kbd>${esc(keyName(input.bind.key.pass))}</kbd><kbd>${esc(padName(input.bind.pad.pass))}</kbd>で決定</span></div></section>`,
+  { play: setup, config: () => config(title) }, null);
 }
 const avg = (t: TeamData, k: 'spd' | 'sht' | 'pas' | 'def' | 'sta') => {
   const l = t.lineup.map((n) => t.players.find((p) => p.no === n)!).filter((p) => (k === 'sht' ? p.pos !== 'GK' && p.pos !== 'DF' : k === 'def' ? p.pos !== 'FW' : p.pos !== 'GK'));
@@ -95,8 +101,8 @@ function pause() {
   if (!live || match.phase === 'halftime' || match.phase === 'fulltime') return;
   paused = true;
   ui.show(`<section class="screen over"><h2>一時停止</h2><div class="menu"><button class="btn primary" data-nav="go"><span>試合にもどる</span></button>
-    <button class="btn" data-nav="subs"><span>選手交代</span></button><button class="btn" data-nav="keys"><span>操作とボタン設定</span></button><button class="btn" data-nav="stats"><span>試合データ</span></button><button class="btn" data-nav="quit"><span>試合をやめる</span></button></div></section>`,
-  { go: resume, subs: () => subs(pause), keys: () => keys(pause), stats: () => ui.show(`<section class="screen over"><h2>試合データ</h2>${statsHtml()}<button class="btn" data-nav="b"><span>もどる</span></button></section>`, { b: pause }, pause),
+    <button class="btn" data-nav="subs"><span>選手交代</span></button><button class="btn" data-nav="config"><span>設定</span></button><button class="btn" data-nav="stats"><span>試合データ</span></button><button class="btn" data-nav="quit"><span>試合をやめる</span></button></div></section>`,
+  { go: resume, subs: () => subs(pause), config: () => config(pause), stats: () => ui.show(`<section class="screen over"><h2>試合データ</h2>${statsHtml()}<button class="btn" data-nav="b"><span>もどる</span></button></section>`, { b: pause }, pause),
     quit: () => ui.show('<section class="screen over"><h2>試合をやめますか？</h2><p>この試合の結果は残りません。</p><div class="menu"><button class="btn" data-nav="no"><span>つづける</span></button><button class="btn primary" data-nav="yes"><span>やめてタイトルへ</span></button></div></section>', { no: pause, yes: title }, pause, 'no') }, resume, 'go');
 }
 function resume() { paused = false; ui.clear(); }
@@ -135,6 +141,34 @@ function fulltime() {
   ui.show(`<section class="screen over"><h2>${a > b ? '勝利！' : a < b ? '敗戦' : '引き分け'}</h2>${statsHtml()}<div class="row"><button class="btn" data-nav="title"><span>タイトルへ</span></button><button class="btn" data-nav="setup"><span>チームを選び直す</span></button><button class="btn primary" data-nav="again"><span>もう一度対戦</span></button></div></section>`,
     { title, setup: () => { demo(); setup(); }, again: kickoff }, null, 'again');
 }
+let editing = false;
+/** 項目を横に並べた選択肢。押すとその場で反映 */
+function choice<T extends string>(h: Record<string, () => void>, id: string, label: string, now: T, opts: [T, string][], set: (v: T) => void) {
+  return `<div class="row"><span class="lab">${label}</span>${opts.map(([v, n]) => { h[`${id}-${v}`] = () => set(v); return `<button class="btn ${v === now ? 'on' : ''}" data-nav="${id}-${v}"><span>${n}</span></button>`; }).join('')}</div>`;
+}
+function config(back: () => void) {
+  const h: Record<string, () => void> = { back, keys: () => keys(() => config(back)), edit: () => editPad(() => config(back)) };
+  const redo = () => { saveSettings(); config(back); };
+  const rows = [
+    choice(h, 'touch', 'スマホの操作', settings.touch, [['puni', 'なぞり操作'], ['pad', '画面のコントローラー']], (v) => { settings.touch = v; redo(); }),
+  ];
+  const how = settings.touch === 'puni' ? '左半分をなぞると移動、大きく倒すとダッシュ。右半分はタップでパス、長押しでシュート、上へはじくとスルーパス、横へはじくとロングパス。' : '左のスティックで移動、右のボタンでパスやシュート。スティックを端まで倒してもダッシュします。';
+  ui.show(`<section class="screen over"><h2>設定</h2><div class="panel conf">${rows.join('')}<p>${how}</p>
+    <div class="row"><span class="lab"></span><button class="btn" data-nav="edit" ${settings.touch === 'pad' ? '' : 'disabled'}><span>大きさ・位置・濃さを調整</span></button><button class="btn" data-nav="keys"><span>キーとパッドの割り当て</span></button></div></div>
+    <button class="btn primary" data-nav="back"><span>もどる</span></button></section>`, h, back, document.querySelector('.conf') ? undefined : 'back');
+}
+/** 画面上のコントローラーの調整。実物を指で動かす */
+function editPad(back: () => void) {
+  editing = true;
+  const done = () => { editing = false; saveSettings(); back(); };
+  const step = (k: 'size' | 'opacity', d: number, lo: number, hi: number) => () => { settings[k] = Math.round(Math.min(hi, Math.max(lo, settings[k] + d)) * 10) / 10; editPad(back); };
+  ui.show(`<section class="screen padedit"><div class="edit-box"><b>指で動かして位置を決めてください</b>
+    <div class="row"><span class="lab">大きさ ${Math.round(settings.size * 100)}%</span><button class="btn" data-nav="s-"><span>－</span></button><button class="btn" data-nav="s+"><span>＋</span></button></div>
+    <div class="row"><span class="lab">濃さ ${Math.round(settings.opacity * 100)}%</span><button class="btn" data-nav="o-"><span>－</span></button><button class="btn" data-nav="o+"><span>＋</span></button></div>
+    <div class="row"><button class="btn" data-nav="reset"><span>初期設定</span></button><button class="btn primary" data-nav="done"><span>決定</span></button></div></div></section>`,
+  { 's-': step('size', -0.1, 0.7, 1.4), 's+': step('size', 0.1, 0.7, 1.4), 'o-': step('opacity', -0.1, 0.2, 1), 'o+': step('opacity', 0.1, 0.2, 1),
+    reset: () => { settings.size = 1; settings.opacity = 0.6; settings.pos = structuredClone(DEFAULT_POS); editPad(back); }, done }, done, document.querySelector('.padedit') ? undefined : 'done');
+}
 function keys(back: () => void, wait = '') {
   const h: Record<string, () => void> = { back, reset: () => { input.reset(); keys(back); } };
   const cell = (kind: 'key' | 'pad', a: Action) => {
@@ -158,8 +192,9 @@ input.onUi = (a) => {
 };
 input.onLost = () => { if (live && !ui.open) pause(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) input.onLost(); });
-const fit = () => view.resize(innerWidth, innerHeight);
+const fit = () => { layoutStage(); view.resize(stage.w, stage.h); };
 addEventListener('resize', fit);
+touch.onPause = () => pause();
 
 let last = performance.now(), acc = 0;
 let hold = false; // メニューで押したボタンが試合に伝わらないよう、離すまで無視する
@@ -195,6 +230,7 @@ function frame(now: number) {
       match.events.length = 0;
     }
   }
+  touch.update(live && !ui.open && input.device === 'touch', live && match.attacking(0), editing);
   view.render(run ? acc / DT : 1, run ? dt : 0);
   if (live) hud.update(match, view, input, run ? dt : 0);
 }
@@ -203,4 +239,4 @@ title();
 requestAnimationFrame(frame);
 
 // 自動テストから状態を見るための口
-Object.assign(window, { __eo: { get match() { return match; }, view, input } });
+Object.assign(window, { __eo: { get match() { return match; }, view, input, touch, settings } });

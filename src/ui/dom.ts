@@ -1,3 +1,5 @@
+import { stage } from './stage.ts';
+
 export const esc = (s: string | number) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** キーボードとパッドで動かせるボタンのまとまり */
@@ -34,6 +36,7 @@ export class Nav {
     if (scroll) el.scrollIntoView({ block: 'nearest' });
   }
   move(dx: number, dy: number) {
+    if (stage.rot) [dx, dy] = [-dy, dx];
     const it = this.items();
     if (!this.cur || !it.includes(this.cur)) { if (it[0]) this.focus(it[0]); return; }
     const a = this.cur.getBoundingClientRect();

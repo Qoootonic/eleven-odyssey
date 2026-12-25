@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Nets } from './net.ts';
 import { BOX_D, BOX_HW, CIRCLE, GOAL_H, GOAL_HW, HL, HW, SPOT } from '../sim/const.ts';
 
 function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
@@ -175,26 +176,18 @@ function lines() {
 function goals() {
   const g = new THREE.Group();
   const white = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.35 });
-  const net = canvasTex(64, 64, (c) => { c.strokeStyle = 'rgba(255,255,255,.95)'; c.lineWidth = 5; c.strokeRect(0, 0, 64, 64); });
+  const net = canvasTex(64, 64, (c) => { c.strokeStyle = 'rgba(255,255,255,.95)'; c.lineWidth = 9; c.strokeRect(0, 0, 64, 64); });
   net.wrapS = net.wrapT = THREE.RepeatWrapping;
-  const panel = (pts: number[][], ru: number, rv: number) => {
-    const b = new THREE.BufferGeometry();
-    b.setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 2, 0, 2, 3].flatMap((i) => pts[i]), 3));
-    b.setAttribute('uv', new THREE.Float32BufferAttribute([[0, 0], [ru, 0], [ru, rv], [0, 0], [ru, rv], [0, rv]].flat(), 2));
-    return new THREE.Mesh(b, new THREE.MeshBasicMaterial({ map: net, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }));
-  };
+  const nets = new Nets(new THREE.MeshBasicMaterial({ map: net, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+  g.name = 'goals'; g.userData.nets = nets; g.add(nets.group);
   for (const s of [-1, 1]) {
-    const x = s * HL, X = s * (HL + 2.1), T = s * (HL + 0.9), H = GOAL_H + 0.06, r = 0.075;
+    const x = s * HL, H = GOAL_H + 0.06, r = 0.075;
     for (const z of [-GOAL_HW - 0.06, GOAL_HW + 0.06]) {
       const p = new THREE.Mesh(new THREE.CylinderGeometry(r, r, H, 12), white);
       p.position.set(x, H / 2, z); p.castShadow = true; g.add(p);
-      g.add(panel([[x, 0, z], [X, 0, z], [T, H, z], [x, H, z]], 8, 9));
     }
     const bar = new THREE.Mesh(new THREE.CylinderGeometry(r, r, GOAL_HW * 2 + 0.24, 12), white);
     bar.rotation.x = Math.PI / 2; bar.position.set(x, H, 0); bar.castShadow = true; g.add(bar);
-    const Z = GOAL_HW + 0.06;
-    g.add(panel([[X, 0, -Z], [X, 0, Z], [T, H, Z], [T, H, -Z]], 28, 10));
-    g.add(panel([[x, H, -Z], [x, H, Z], [T, H, Z], [T, H, -Z]], 28, 4));
     for (const q of [-1, 1]) { // コーナーフラッグ
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.5, 6), white);
       pole.position.set(s * HL, 0.75, q * HW); g.add(pole);

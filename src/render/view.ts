@@ -9,6 +9,7 @@ import type { DayTime } from '../save.ts';
 import type { Weather } from '../sim/types.ts';
 import type { Level } from './quality.ts';
 import type { ReplayPlayer } from './replay.ts';
+import type { Nets } from './net.ts';
 import { Fall, Fx, lookOf, skyTex } from './sky.ts';
 import { buildStadium, crowdMotion, turfSnow, disposeTree, SUN, VENUES, type GrassId } from './stadium.ts';
 
@@ -48,6 +49,7 @@ export class View {
   private trails: THREE.Mesh[] = [];
   private dash = [0, 0];
   private stadium: THREE.Group | null = null;
+  nets: Nets | null = null;
   private look = new THREE.Vector3();
   private zoom = 0;
   private match: Match | null = null;
@@ -140,6 +142,7 @@ export class View {
     if (this.stadium) { this.scene.remove(this.stadium); disposeTree(this.stadium); }
     this.stadium = buildStadium([m.teams[0].data.kit.shirt, (m.opts.useAway ? m.teams[1].data.away : m.teams[1].data.kit).shirt], m.teams.map((t) => flagUrl(t.data.id)), VENUES[venue], grass);
     this.scene.add(this.stadium);
+    this.nets = this.stadium.getObjectByName('goals')!.userData.nets as Nets;
     this.setSky(this.weather, this.time0);
     this.thinCrowd();
   }
@@ -182,6 +185,7 @@ export class View {
     const mx = bx - this.ball.position.x, mz = bz - this.ball.position.z, d = hyp(mx, mz);
     this.ball.position.set(bx, by + BALL_R, bz);
     if (d > 0.001 && d < 3) this.ball.rotateOnWorldAxis(new THREE.Vector3(mz / d, 0, -mx / d), Math.min(1.1, d / BALL_R / 1.6));
+    this.nets?.update(dt, bx, by + BALL_R, bz, cut || this.shown !== show);
     this.blob.position.x = bx; this.blob.position.z = bz;
     this.blob.scale.setScalar(1 + by * 0.12);
     // 浮き球の落下点
@@ -213,22 +217,24 @@ export class View {
     }
 
     // カメラ
-    const sc = m.phase === 'goal' && m.phaseT > 0.9 ? m.p[m.scorer] : null;
+    const sc = m.phase === 'goal' && m.phaseT > 1.5 ? m.p[m.scorer] : null;
+    const hitNet = m.phase === 'goal' && !sc && Math.abs(bx) > HL - 3; // 入った瞬間は、ゴールに寄ってネットの揺れを見せる
     const lead = m.phase === 'play' ? clamp(b.vx * 0.18, -4, 4) + m.dir[m.poss] * 2 : 0;
     // 近いカメラほど映る範囲が狭いので、手前と奥への動きに大きめについていく
     const near = this.attract ? 0 : NEAR[settings.cam] ?? NEAR.mid;
     let tx = sc ? sc.x : clamp(bx + lead, -HL + 13 - near * 7, HL - 13 + near * 7), tz = sc ? sc.z : clamp(bz * (0.7 + near * 0.4) - 1, -HW, 21 + near * 14);
+    if (hitNet) { tx = Math.sign(bx) * (HL - 3); tz = bz * 0.6 + 0.5; }
     // セットプレーではキッカーとゴール前を一緒に映す
     const r = m.phase === 'ready' ? m.restart : null, gx = r ? HL * m.dir[r.team] : 0;
     const wide = !!r && (r.type === 'corner' || (r.type === 'freekick' && Math.abs(gx - r.x) < 36));
     if (wide) { tx = clamp((bx + gx) / 2, -HL + 12, HL - 12); tz = bz * 0.42 + 1; }
-    const k = cut || m.noClock && !m.noOffside ? 1 : 1 - Math.exp(-(sc ? 3 : 4.2) * dt);
+    const k = cut || m.noClock && !m.noOffside ? 1 : 1 - Math.exp(-(sc ? 3 : hitNet ? 5 : 4.2) * dt);
     this.look.x += (tx - this.look.x) * k; this.look.z += (tz - this.look.z) * k;
     const me = m.solo[0] >= 0 && m.phase === 'play' && !m.p[m.solo[0]].off ? m.p[m.solo[0]] : null;
     if (me) { tx += clamp((me.x - bx) * 0.3, -9, 9); tz += clamp((me.z - bz) * 0.2, -4, 4); }
     const pk = m.noClock && !m.noOffside; // PK戦はゴール前に寄る
     if (pk) { tx = HL - 9; tz = 0; }
-    this.zoom += ((pk ? 0.5 : sc ? 1 : charge ? Math.max(0.55, near + 0.15) : wide ? -0.32 + near * 0.4 : me ? near - 0.18 : near) - this.zoom) * (cut ? 1 : 1 - Math.exp(-2.5 * dt));
+    this.zoom += ((pk ? 0.5 : hitNet ? 1.15 : sc ? 1 : charge ? Math.max(0.55, near + 0.15) : wide ? -0.32 + near * 0.4 : me ? near - 0.18 : near) - this.zoom) * (cut ? 1 : 1 - Math.exp(-(hitNet ? 4.5 : 2.5) * dt));
     const h = 24 - this.zoom * 12, dist = 34 - this.zoom * 17;
     const sway = this.attract ? Math.sin(this.time * 0.12) * 14 : 0;
     // 奥のサイドではほんの少し視線を上げ、スタンドも画面に入れる

@@ -315,10 +315,7 @@ SOFTWARE.
 MakeHuman Community (https://github.com/makehumancommunity/makehuman)
 CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
 
-■ HTS Voice "NIT ATR503 M001"（実況の声）
+■ Supertonic 3（実況の声）
 
-Copyright (c) 2003-2012 Nagoya Institute of Technology, Department of Computer Science
-              2003-2008 Tokyo Institute of Technology, Interdisciplinary Graduate School of Science and Engineering
-Creative Commons Attribution 3.0 (https://creativecommons.org/licenses/by/3.0/)
-配布元: http://open-jtalk.sourceforge.net/
-Open JTalk で文章を読ませ、声の高さ・抑揚・響き・大きさを変えて使っています。
+実況の声は、人が話したものではなく、AIの音声合成 Supertonic 3（Supertone Inc.）で作った合成音声です。
+モデル: https://huggingface.co/Supertone/supertonic-3 （OpenRAIL-M License。モデルはゲームに入っていません）

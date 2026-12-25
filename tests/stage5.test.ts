@@ -64,9 +64,13 @@ describe('1人だけの操作と監督', () => {
     expect(count(true)).toBeGreaterThan(count(false) * 1.2);
   });
   it('監督モードでは勝手に交代せず、指示した交代は入る', () => {
-    const m = mk({ coach: true }), t = m.teams[0]; let ordered = false;
+    let foe = 0;
+    for (const seed of [5, 6, 7]) {
+    const m = mk({ coach: true, seed }), t = m.teams[0]; let ordered = false;
     for (let i = 0; i < 40000 && m.phase !== 'fulltime'; i++) { m.step([null, null]); if (m.phase === 'halftime') { expect(t.subs).toBe(0); const p = m.p.find((q) => q.team === 0 && q.slot === 9)!, b = t.bench.find((q) => q.pos !== 'GK')!; t.pending.push({ out: p.id, in: b.no }); ordered = true; m.nextHalf(); } }
-    expect(ordered).toBe(true); expect(m.phase).toBe('fulltime'); expect(t.subs).toBe(1); expect(m.teams[1].subs).toBeGreaterThan(0);
+    expect(ordered).toBe(true); expect(m.phase).toBe('fulltime'); expect(t.subs).toBe(1); foe += m.teams[1].subs;
+    }
+    expect(foe).toBeGreaterThan(2);
   });
   it('2人とも操作できる', () => {
     const m = mk({ humans: [true, true] }); give(m, 10, 0, 0);

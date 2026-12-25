@@ -2,7 +2,7 @@ import { BOX_D, BOX_HW, CIRCLE, HL, HW } from '../sim/const.ts';
 import type { Match } from '../sim/match.ts';
 import { lum } from './color.ts';
 
-/** 画面の下に出す全体マップ */
+/** 画面の右上に出す全体マップ */
 export class Radar {
   el = document.createElement('canvas');
   private t = 0;

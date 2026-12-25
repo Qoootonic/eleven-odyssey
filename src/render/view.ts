@@ -1,3 +1,4 @@
+import { settings } from '../settings.ts';
 import * as THREE from 'three';
 import { HL, HW } from '../sim/const.ts';
 import type { Match } from '../sim/match.ts';
@@ -14,6 +15,8 @@ import { buildStadium, crowdMotion, turfSnow, disposeTree, SUN, VENUES, type Gra
 const BALL_R = 0.17;
 export const CURSOR_COLORS = ['#ffe03a', '#ff6f91'];
 
+/** 選手の大きさの設定ごとの、カメラの寄り具合。小さい順に約1倍・1.2倍・1.45倍 */
+const NEAR = { small: 0, mid: 0.36, big: 0.62 };
 export class View {
   gl: THREE.WebGLRenderer;
   scene = new THREE.Scene();
@@ -190,7 +193,9 @@ export class View {
     // カメラ
     const sc = m.phase === 'goal' && m.phaseT > 0.9 ? m.p[m.scorer] : null;
     const lead = m.phase === 'play' ? clamp(b.vx * 0.18, -4, 4) + m.dir[m.poss] * 2 : 0;
-    let tx = sc ? sc.x : clamp(bx + lead, -HL + 13, HL - 13), tz = sc ? sc.z : clamp(bz * 0.7 - 1, -HW, 21);
+    // 近いカメラほど映る範囲が狭いので、手前と奥への動きに大きめについていく
+    const near = this.attract ? 0 : NEAR[settings.zoom] ?? NEAR.mid;
+    let tx = sc ? sc.x : clamp(bx + lead, -HL + 13, HL - 13), tz = sc ? sc.z : clamp(bz * (0.7 + near * 0.4) - 1, -HW, 21 + near * 14);
     // セットプレーではキッカーとゴール前を一緒に映す
     const r = m.phase === 'ready' ? m.restart : null, gx = r ? HL * m.dir[r.team] : 0;
     const wide = !!r && (r.type === 'corner' || (r.type === 'freekick' && Math.abs(gx - r.x) < 36));
@@ -201,7 +206,7 @@ export class View {
     if (me) { tx += clamp((me.x - bx) * 0.3, -9, 9); tz += clamp((me.z - bz) * 0.2, -4, 4); }
     const pk = m.noClock && !m.noOffside; // PK戦はゴール前に寄る
     if (pk) { tx = HL - 9; tz = 0; }
-    this.zoom += ((pk ? 0.5 : sc ? 1 : charge ? 0.55 : wide ? -0.32 : me ? -0.18 : 0) - this.zoom) * (cut ? 1 : 1 - Math.exp(-2.5 * dt));
+    this.zoom += ((pk ? 0.5 : sc ? 1 : charge ? Math.max(0.55, near + 0.15) : wide ? -0.32 + near * 0.4 : me ? near - 0.18 : near) - this.zoom) * (cut ? 1 : 1 - Math.exp(-2.5 * dt));
     const h = 24 - this.zoom * 12, dist = 34 - this.zoom * 17;
     const sway = this.attract ? Math.sin(this.time * 0.12) * 14 : 0;
     // 奥のサイドではほんの少し視線を上げ、スタンドも画面に入れる

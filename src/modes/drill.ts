@@ -19,7 +19,7 @@ const H = -HL + 1.5;
 const key = (k: string, p: string, puni: string) => ({ key: k, pad: p, puni });
 export const DRILLS: DrillDef[] = [
   { id: 'run', name: '走る・ダッシュ', goal: 5, ball: 8, on: [{ id: 8, x: -10, z: 0 }],
-    how: key('矢印キーで黄色い印まで走ろう。Shiftを押している間はダッシュ', 'スティックで黄色い印まで走ろう。RB（ダッシュ）を押すと速くなる', '左半分をなぞって黄色い印まで走ろう。大きく倒すとダッシュ'),
+    how: key('矢印キーで黄色い印まで走ろう。Shiftを押している間はダッシュ', 'スティックで黄色い印まで走ろう。RB（ダッシュ）を押すと速くなる', '左半分をなぞって黄色い印まで走ろう。指を少しすべらせるとダッシュ'),
     check: (d) => { const p = d.m.p[8]; return d.mark && hyp(p.x - d.mark.x, p.z - d.mark.z) < 1.6 ? 'ok' : null; } },
   { id: 'pass', name: 'パス', goal: 5, ball: 6, on: [{ id: 6, x: -8, z: 6 }, { id: 8, x: 4, z: -7 }, { id: 9, x: 5, z: 10 }, { id: 5, x: -16, z: -6 }],
     how: key('味方の方へ矢印キーを倒してZ。長押しで遠くの味方へ', '味方の方へ倒してA。長押しで遠くの味方へ', '味方の方へ左を倒して、右半分をタップ'),

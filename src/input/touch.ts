@@ -5,13 +5,15 @@ import { stage, toStage } from '../ui/stage.ts';
 
 const LONG = 0.17; // 長押しと見なすまでの秒数
 const FLICK = 30; // フリックと見なす移動量(px)
-const PUNI_R = 52;
+const PUNI_R = 44;
+/** ダッシュを始める倒し具合と、続ける倒し具合。始めより続ける方をゆるくして、途切れにくくする */
+const RUN = { easy: [0.58, 0.4], always: [0.19, 0.18], far: [1.18, 1.18] } as const;
 type Face = Btn | 'dash' | 'head';
 const FACES: { id: Btn; key: string; at: [number, number]; att: string; def: string }[] = [
   { id: 'pass', key: 'A', at: [0, 1], att: 'パス', def: '切替' }, { id: 'long', key: 'B', at: [1, 0], att: 'ロング', def: '寄せる' },
   { id: 'shoot', key: 'X', at: [-1, 0], att: 'シュート', def: 'スライド' }, { id: 'through', key: 'Y', at: [0, -1], att: 'スルー', def: 'GK' },
 ];
-interface Stick { id: number; ox: number; oy: number; x: number; y: number }
+interface Stick { id: number; ox: number; oy: number; x: number; y: number; run?: boolean }
 interface Gesture { id: number; x0: number; y0: number; t0: number; held: Btn | null; done: boolean }
 interface Pulse { btn: Btn | 'head'; power: number; dx: number; dz: number; on: boolean }
 
@@ -87,7 +89,7 @@ export class Touch {
     if (s?.id === e.pointerId) {
       s.x = x; s.y = y;
       if (settings.touch === 'puni') { // 指が離れすぎたら根元がついてくる
-        const d = Math.hypot(x - s.ox, y - s.oy), max = PUNI_R * 1.7;
+        const d = Math.hypot(x - s.ox, y - s.oy), max = PUNI_R * (settings.dash === 'far' ? 1.5 : 1.15); // 近くでついてくるほど、すぐ逆へ向ける
         if (d > max) { s.ox = x - ((x - s.ox) / d) * max; s.oy = y - ((y - s.oy) / d) * max; }
       }
     } else if (g?.id === e.pointerId && !g.done && (!g.held || performance.now() - g.t0 < 350)) { // 長押しに入った直後でも、弾けばフリック
@@ -121,7 +123,9 @@ export class Touch {
     if (s) {
       const R = settings.touch === 'puni' ? PUNI_R : this.unit() * 1.05, dx = (s.x - s.ox) / R, dy = (s.y - s.oy) / R, d = Math.hypot(dx, dy);
       if (d > 0.18) { const k = Math.min(1, d) / d; p.mx = dx * k; p.mz = dy * k; }
-      if (d > 1.18) p.dash = true;
+      const [on, keep] = RUN[settings.dash] ?? RUN.easy;
+      s.run = d > (s.run ? keep : on);
+      if (s.run) p.dash = true;
     }
     for (const f of this.btns.values()) p[f] = true;
     const g = this.gest;
@@ -155,7 +159,7 @@ export class Touch {
           ${FACES.map((f) => `<div class="t-btn t-${f.id} ${f.id === 'shoot' && attack && this.power ? 't-super' : ''}" data-f="${f.id}" style="${at(bx + f.at[0] * u * 0.98, by + f.at[1] * u * 0.98, u * 1.12)}">${this.call && f.id !== 'shoot' ? '呼ぶ' : attack ? (f.id === 'shoot' && this.power ? '必殺' : f.att) : f.def}</div>`).join('')}
           <div class="t-btn t-dash" data-f="dash" style="${at(dx, dy, u)}">ダッシュ</div>${attack || editing ? `<div class="t-btn t-head" data-f="head" style="${at(dx - u * 1.12, dy, u)}">ヘッド</div>` : ''}`;
       } else {
-        this.el.innerHTML = `${pause}<div class="t-base" hidden></div><div class="t-knob" hidden></div>${attack || this.call ? '' : '<div class="t-gk">GK前へ</div>'}
+        this.el.innerHTML = `${pause}<div class="t-base" hidden></div><div class="t-knob" hidden></div>${attack || this.call ? '' : '<div class="t-gk">GK<br>前へ</div>'}
           <div class="t-hint">${this.power ? '<b>最大まで長押し：必殺シュート</b>' : this.call ? 'タップ：パスを呼ぶ' : attack ? 'タップ：パス<br>長押し：シュート<br>上フリック：スルーパス<br>横フリック：ロングパス<br>下フリック：ヘディングダッシュ' : 'タップ：選手切替<br>長押し：体を寄せる<br>フリック：スライディング'}</div>`;
       }
       this.el.style.setProperty('--o', String(settings.opacity));
@@ -168,7 +172,7 @@ export class Touch {
     }
     const dx = s ? s.x - s.ox : 0, dy = s ? s.y - s.oy : 0, d = Math.hypot(dx, dy), k = d > R ? R / d : 1;
     knob.style.transform = `translate(${dx * k}px,${dy * k}px)`;
-    base.classList.toggle('run', d > R * 1.18);
+    base.classList.toggle('run', !!s?.run);
     const on = new Set(this.btns.values());
     this.el.querySelectorAll<HTMLElement>('[data-f]').forEach((b) => b.classList.toggle('on', on.has(b.dataset.f as Face)));
   }

@@ -7,13 +7,14 @@ import { esc } from './dom.ts';
 export const teamLabel = (id: string) => `${flagImg(id)}${esc(teamOf(id).name)}`;
 export const natBtn = (t: TeamData, id: string, cls = '') => `<button class="btn nat ${cls}" data-nav="${id}"><span>${flagImg(t.id)}${esc(t.name)}</span><small>${Math.round(strength(t))}</small></button>`;
 
-const tbl = (c: Comp, g: number, name: string) => {
+/** zone は、リーグ戦で色の線を付ける上と下の数 */
+const tbl = (c: Comp, g: number, name: string, zone?: [number, number]) => {
   const cup = c.kind === 'cup', third = cup && c.fx.filter((f) => f.group !== undefined).every((f) => f.r) ? new Set(thirds(c).slice(0, 8).map((x) => x.g)) : null;
   return `<div class="tbl"><table><thead><tr><th colspan="2">${name}</th><th>試</th><th>勝</th><th>分</th><th>敗</th><th>差</th><th>点</th></tr></thead><tbody>${table(c, g).map((r, i) =>
-    `<tr class="${r.id === c.me ? 'mine' : ''} ${cup && (i < 2 || (i === 2 && third?.has(g))) ? 'in' : ''}"><td>${i + 1}</td><td>${teamLabel(r.id)}</td><td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf - r.ga > 0 ? '+' : ''}${r.gf - r.ga}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div>`;
+    `<tr class="${r.id === c.me ? 'mine' : ''} ${cup && (i < 2 || (i === 2 && third?.has(g))) ? 'in' : ''} ${zone && i < zone[0] ? 'in' : zone && i >= c.groups[g].length - zone[1] ? 'out' : ''}"><td>${i + 1}</td><td>${teamLabel(r.id)}</td><td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf - r.ga > 0 ? '+' : ''}${r.gf - r.ga}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div>`;
 };
-export function tablesHtml(c: Comp) {
-  if (c.kind === 'league') return `<div class="tbls one">${tbl(c, 0, '順位')}</div>`;
+export function tablesHtml(c: Comp, zone?: [number, number]) {
+  if (c.kind === 'league') return `<div class="tbls one">${tbl(c, 0, '順位', zone)}</div>`;
   const mine = c.groups.findIndex((g) => g.includes(c.me)), order = [mine, ...c.groups.map((_, i) => i).filter((i) => i !== mine)];
   return `<p class="note">各組の2位までと、3位のうち成績の良い8チームが決勝トーナメントへ進みます。色の線が進出圏です。</p><div class="tbls">${order.map((g) => tbl(c, g, `${'ABCDEFGHIJKL'[g]}組`)).join('')}</div>`;
 }

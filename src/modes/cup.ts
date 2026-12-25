@@ -67,15 +67,15 @@ function scorer(r: Rng, t: TeamData): Goal {
 // ───────── 組み合わせ ─────────
 const shuffle = <T>(r: Rng, l: T[]) => { const o = [...l]; for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(r.next() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } return o; };
 /** 強い順に12か国ずつ4段に分け、各段から1か国ずつ組に入れる */
-export function drawGroups(seed: number): string[][] {
-  const r = new Rng(seed), s = [...NATIONS].sort((a, b) => strength(b) - strength(a)).map((t) => t.id), g: string[][] = Array.from({ length: 12 }, () => []);
+export function drawGroups(seed: number, pool: TeamData[] = NATIONS): string[][] {
+  const r = new Rng(seed), s = [...pool].sort((a, b) => strength(b) - strength(a)).map((t) => t.id), g: string[][] = Array.from({ length: 12 }, () => []);
   for (let p = 0; p < 4; p++) shuffle(r, s.slice(p * 12, p * 12 + 12)).forEach((id, i) => g[i].push(id));
   return g;
 }
 const base = (o: Pick<Comp, 'kind' | 'me' | 'half' | 'skill' | 'seed' | 'groups' | 'legs'>): Comp => ({ ...o, round: 0, fx: [], scorers: [], champion: '' });
 const add = (c: Comp, round: number, h: string, a: string, group?: number) => { c.fx.push({ id: c.fx.length, round, h, a, ...(group !== undefined && { group }) }); };
-export function newCup(me: string, half: number, skill: SkillId, seed: number, draw: boolean): Comp {
-  const c = base({ kind: 'cup', me, half, skill, seed, legs: 1, groups: draw ? drawGroups(seed) : GROUPS.map((g) => [...g]) });
+export function newCup(me: string, half: number, skill: SkillId, seed: number, draw: boolean, pool?: TeamData[]): Comp {
+  const c = base({ kind: 'cup', me, half, skill, seed, legs: 1, groups: draw ? drawGroups(seed, pool) : GROUPS.map((g) => [...g]) });
   c.groups.forEach(([a, b, d, e], g) => { ([[0, a, b], [0, d, e], [1, a, d], [1, e, b], [2, e, a], [2, b, d]] as [number, string, string][]).forEach(([r, h, w]) => add(c, r, h, w, g)); });
   return c;
 }

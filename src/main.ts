@@ -1,5 +1,5 @@
 import './ui/style.css';
-import { ALL, SHELVES, shelfOf, TEAMS, teamOf } from './data/teams/index.ts';
+import { ALL, FIXED, SHELVES, shelfOf, TEAMS, teamOf } from './data/teams/index.ts';
 import { ACTIONS, Input, keyName, padName, type Action } from './input/input.ts';
 import { GRASSES, VENUES, type GrassId } from './render/stadium.ts';
 import { View } from './render/view.ts';
@@ -10,6 +10,8 @@ import { advance, alive, isKo, newCup, newLeague, nextFor, place, playAuto, reco
 import { afterGame, autoGame, CALL, myTeam, nextStage, type Gain } from './modes/career.ts';
 import { CHALLENGES, STARS, startChallenge, type Challenge } from './modes/challenge.ts';
 import { earn } from './custom.ts';
+import { addGoals, afterRound, kno, myId, nextTerm } from './modes/club.ts';
+import { clubNew, clubScreen, readyClub, type ClubDeps } from './ui/club.ts';
 import { careerBody, careerNew, type CareerDeps } from './ui/career.ts';
 import { editScreen } from './ui/edit.ts';
 import { Recorder, ReplayPlayer, type Clip } from './render/replay.ts';
@@ -97,11 +99,13 @@ function title() {
   online.leave();
   if (live || !match) demo();
   game = plain(); pick.mode = 'play'; pick.pk = false;
+  readyClub(save.club);
+  if (pick.home >= FIXED || pick.away >= FIXED) { pick.home = 0; pick.away = 1; } // 経営モードのクラブは、ほかの遊び方では使わない
   const m = save.mid, b = (id: string, n: string, cls = '') => `<button class="btn ${cls}" data-nav="${id}"><span>${n}</span></button>`;
   ui.show(`<section class="screen title"><h1 class="logo">ELEVEN<br>ODYSSEY<small>イレブン・オデッセイ</small></h1>
-    <div class="menu">${m ? b('mid', `続きから：${esc(m.label)}`, 'primary wide') : ''}${b('play', 'エキシビション', m ? '' : 'primary')}${b('cup', 'トーナメント')}${b('league', 'リーグ戦')}${b('career', 'マイ選手')}${b('more', 'いろいろな試合')}${b('edit', '育成と編集')}${b('data', '記録とセーブ')}${b('config', '設定')}
+    <div class="menu">${m ? b('mid', `続きから：${esc(m.label)}`, 'primary wide') : ''}${b('play', 'エキシビション', m ? '' : 'primary')}${b('cup', 'トーナメント')}${b('league', 'リーグ戦')}${b('career', 'マイ選手')}${b('club', '経営モード')}${b('more', 'いろいろな試合')}${b('edit', '育成と編集')}${b('data', '記録とセーブ')}${b('config', '設定')}
     <span class="keys" ${input.device === 'touch' ? 'hidden' : ''}>矢印キー／スティックで選び、<kbd>${esc(keyName(input.bind.key.pass))}</kbd><kbd>${esc(padName(input.bind.pad.pass))}</kbd>で決定</span></div></section>`,
-  { mid: () => resumeMid(m!), play: () => { pick.pk = false; setup(); }, career: () => comp('career'), more, edit: () => editPick(), cup: () => comp('cup'), league: () => comp('league'), data: () => records('rec'), config: () => config(title) }, null, m ? 'mid' : 'play');
+  { mid: () => resumeMid(m!), play: () => { pick.pk = false; setup(); }, career: () => comp('career'), club: () => comp('club'), more, edit: () => editPick(), cup: () => comp('cup'), league: () => comp('league'), data: () => records('rec'), config: () => config(title) }, null, m ? 'mid' : 'play');
 }
 /** PK戦や2人対戦など */
 function more() {
@@ -397,18 +401,18 @@ function finish(m: Match, pks?: [number, number]) {
   match = m; before = null; pk = null; if (!net) save.mid = null;
   const g = m.teams.map((t) => t.stats.goals) as [number, number], id = m.teams.map((t) => t.data.id);
   const goals: Goal[] = m.goals.map((q) => ({ team: id[q.team], no: q.no, name: q.name, own: q.own, assist: q.assist }));
-  const f = compFx(), c = game.comp && compOf(game.comp), won = pks && g[0] === g[1] ? pks : g, best = mvp(m), notes: string[] = [];
+  const k = game.comp, f = compFx(), c = k && compOf(k), won = pks && g[0] === g[1] ? pks : g, best = mvp(m), notes: string[] = [];
   if (best) notes.push(`この試合の最優秀選手：${flagImg(id[best.team])}${esc(best.name)}（採点 ${best.v.toFixed(1)}）`);
   if (game.mode === 'solo') {
     const no = m.opts.solo!, s = m.ps[`0:${no}`] ?? { g: 0, a: 0 };
     notes.unshift(gainText(afterGame(save.career!, rating(m, 0, no), s, won[0] > won[1])));
-  } else if (game.mode !== 'duo' && !net) { addRecord(id[0], id[1], g, pks, goals); notes.push(`育成ポイント +${earn(teamOf(id[0]), won, c ? c.skill : settings.skill)}`); }
+  } else if (game.mode !== 'duo' && !net && k !== 'club') { addRecord(id[0], id[1], g, pks, goals); notes.push(`育成ポイント +${earn(teamOf(id[0]), won, c ? c.skill : settings.skill)}`); }
   const  turn = (v: [number, number]): [number, number] => (f!.h === id[0] ? v : [v[1], v[0]]);
-  if (f && c && !f.r) { record(c, f, { g: turn(g), ...(m.half > 2 && { extra: true }), ...(pks && { pk: turn(pks) }) }, goals); step(c); }
+  if (f && c && !f.r) { record(c, f, { g: turn(g), ...(m.half > 2 && { extra: true }), ...(pks && { pk: turn(pks) }) }, goals); step(c); if (k === 'club') clubRound(f, goals, m.p.filter((p) => p.team === 0).map((p) => p.info.no).concat(Object.keys(m.ps).filter((q) => q.startsWith('0:')).map((q) => +q.slice(2)))); }
   if (!net) commit();
   const duo = game.mode === 'duo';
-  const k = game.comp, b = (i: string, n: string, p = '') => `<button class="btn ${p}" data-nav="${i}"><span>${n}</span></button>`;
-  const show = () => ui.show(`<section class="screen over"><h2>${ending === 'result' ? '引き分け' : duo ? `${ending === 'win' ? 1 : 2}Pの勝利！` : ending === 'win' ? '勝利！' : '敗戦'}${pks ? `　PK ${pks[0]}-${pks[1]}` : ''}</h2>${statsHtml(true)}<p class="notes">${notes.map((n) => `<span>${n}</span>`).join('　')}</p><div class="row">${lights()}${net ? b('title', 'タイトルへ') + b('room', '部屋にもどる', 'primary') : k ? b('comp', '大会へもどる', 'primary') : b('title', 'タイトルへ') + b('setup', 'チームを選び直す') + b('again', 'もう一度対戦', 'primary')}</div></section>`,
+  const b = (i: string, n: string, p = '') => `<button class="btn ${p}" data-nav="${i}"><span>${n}</span></button>`;
+  const show = () => ui.show(`<section class="screen over"><h2>${ending === 'result' ? '引き分け' : duo ? `${ending === 'win' ? 1 : 2}Pの勝利！` : ending === 'win' ? '勝利！' : '敗戦'}${pks ? `　PK ${pks[0]}-${pks[1]}` : ''}</h2>${statsHtml(true)}<p class="notes">${notes.map((n) => `<span>${n}</span>`).join('　')}</p><div class="row">${lights()}${net ? b('title', 'タイトルへ') + b('room', '部屋にもどる', 'primary') : k ? b('comp', k === 'club' ? 'クラブへもどる' : '大会へもどる', 'primary') : b('title', 'タイトルへ') + b('setup', 'チームを選び直す') + b('again', 'もう一度対戦', 'primary')}</div></section>`,
     { title, room: () => { demo(); online.back(); }, comp: () => { title(); comp(k!); }, setup: () => { demo(); setup(); }, again: kickoff, lights: () => highlights(show) }, null, net ? 'room' : k ? 'comp' : 'again');
   show();
 }
@@ -419,12 +423,31 @@ const gainText = (g: Gain) => `<b>あなたの採点 ${g.v.toFixed(1)}</b>　成
 function step(c: Comp) {
   // トーナメントで敗退した後は、画面で「最後まで進める」を押すまで止めておく
   while (!c.champion && !nextFor(c) && (c.kind === 'league' || alive(c) || c.round === 2)) advance(c);
-  if (c.champion && c !== save.career?.comp) addHistory(c);
+  if (c.champion && c !== save.career?.comp && c !== save.club?.comp) addHistory(c);
 }
 type Tab = 'me' | 'fx' | 'table' | 'ko' | 'rank';
-const KIND = { cup: 'トーナメント', league: 'リーグ戦', career: 'マイ選手' };
+const KIND = { cup: 'トーナメント', league: 'リーグ戦', career: 'マイ選手', club: '経営モード' };
 const careerDeps: CareerDeps = { ui, choice, pickTeam, nations: WORLD, done: () => comp('career'), title };
+/** 経営モードで、自分の試合が終わった後のことをまとめて進める */
+function clubRound(f: Fixture, goals: Goal[], on: number[]) { const q = save.club!; addGoals(q, goals); afterRound(q, f, on); }
+const clubDeps: ClubDeps = {
+  ui, choice, ask, title,
+  go: () => { const c = save.club!, f = nextFor(c.comp)!, foe = f.h === c.comp.me ? f.a : f.h; game = { ...plain(), comp: 'club', fx: f.id }; pick.pk = false; pick.home = ALL.indexOf(teamOf(c.comp.me)); pick.away = ALL.indexOf(teamOf(foe)); pick.venue = (f.h === c.comp.me ? c.at : c.world ? f.id : kno(foe)) % VENUES.length; pick.grass = VENUES[pick.venue].grass; view.setVenue(pick.venue, pick.grass); rollSky(c.comp.seed + f.id); setup(); },
+  auto: () => ask('この試合を結果だけで済ませますか？', '試合はせず、チームの強さをもとに結果を決めます。', '結果を見る', () => { if (save.mid?.comp === 'club') save.mid = null; clubAuto(); }, () => comp('club')),
+  board: () => teamBoard(ALL.indexOf(teamOf(myId(save.club!))), () => { readyClub(save.club); commit(); comp('club'); }),
+  rest: () => { toMyMatch(save.club!.comp); commit(); comp('club'); },
+  next: () => { if (save.mid?.comp === 'club') save.mid = null; return nextTerm(save.club!); },
+  quit: () => { if (save.mid?.comp === 'club') save.mid = null; save.club = null; readyClub(null); commit(); comp('club'); },
+};
+/** 結果だけの試合 */
+function clubAuto() {
+  const q = save.club!, c = q.comp, f = nextFor(c)!, on = teamOf(c.me).lineup, { r, goals } = playAuto(c, f), home = f.h === c.me, g: [number, number] = home ? r.g : [r.g[1], r.g[0]], foe = teamOf(home ? f.a : f.h);
+  step(c); clubRound(f, goals, on); commit();
+  const w = r.pk ? (home ? r.pk[0] > r.pk[1] : r.pk[1] > r.pk[0]) : g[0] > g[1], l = (id: string) => goals.filter((x) => x.team === id).map((x) => esc(x.name)).join('、') || '－';
+  ui.show(`<section class="screen over"><h2>${w ? '勝利！' : g[0] === g[1] && !r.pk ? '引き分け' : '敗戦'}</h2><div class="panel"><div class="score"><span>${teamLabel(c.me)}</span><b>${g[0]} - ${g[1]}</b><span>${teamLabel(foe.id)}</span></div>${r.pk ? `<p class="notes">PK ${home ? r.pk[0] : r.pk[1]}-${home ? r.pk[1] : r.pk[0]}</p>` : ''}<div class="scorers"><div>${l(c.me)}</div><div>${l(foe.id)}</div></div></div><button class="btn primary" data-nav="ok"><span>クラブへもどる</span></button></section>`, { ok: () => comp('club') }, null, 'ok');
+}
 function comp(kind: CompId, tab?: Tab, note = '') {
+  if (kind === 'club') { game = plain(); if (save.club) { readyClub(save.club); clubScreen(save.club, clubDeps, undefined, note); } else clubNew(clubDeps, () => comp('club')); return; }
   const c = compOf(kind), me = kind === 'career' ? save.career : null;
   if (!c) { if (kind === 'career') careerNew(careerDeps); else if (kind === 'cup') cupSetup(); else leagueSetup(); return; }
   game = plain();
@@ -519,18 +542,18 @@ function records(tab: 'rec' | 'goal' | 'save', note = '') {
   } else if (tab === 'goal') body = rankHtml([...r.scorers].filter((q) => q.goals || q.assists).sort((a, b) => b.goals - a.goals || b.assists - a.assists), '', 'あなたのチームの選手が得点すると、ここに通算の記録が残ります。');
   else {
     const slots = [1, 2, 3].map((i) => {
-      const q = readSlot(i), info = q ? `${when(q.at)}<br>${[q.cup && `トーナメント ${esc(teamOf(q.cup.me).name)}`, q.league && `リーグ戦 ${esc(teamOf(q.league.me).name)}`, q.career && `マイ選手 ${esc(q.career.name)}`, q.mid && `途中の試合 ${esc(q.mid.label)}`, `通算${q.records.played}試合`].filter(Boolean).join('、')}` : '空き';
+      const q = readSlot(i), info = q ? `${when(q.at)}<br>${[q.cup && `トーナメント ${esc(teamOf(q.cup.me).name)}`, q.league && `リーグ戦 ${esc(teamOf(q.league.me).name)}`, q.career && `マイ選手 ${esc(q.career.name)}`, q.club && `経営 ${esc(q.club.name)}（${q.club.season}年目）`, q.mid && `途中の試合 ${esc(q.mid.label)}`, `通算${q.records.played}試合`].filter(Boolean).join('、')}` : '空き';
       const put = () => records('save', writeSlot(i) ? `保存枠${i}に保存しました。` : '保存できませんでした。端末の空き容量を確かめてください。');
       h[`w${i}`] = () => (q ? ask(`保存枠${i}に上書きしますか？`, info, '上書きする', put, () => records('save')) : put());
-      h[`l${i}`] = () => ask(`保存枠${i}を読み込みますか？`, 'いまの大会、マイ選手、途中の試合、記録、編成、編集、育成が、保存枠の内容に置き換わります。', '読み込む', () => records('save', loadSlot(i) ? `保存枠${i}を読み込みました。` : '読み込めませんでした。'), () => records('save'));
+      h[`l${i}`] = () => ask(`保存枠${i}を読み込みますか？`, 'いまの大会、マイ選手、経営モード、途中の試合、記録、編成、編集、育成が、保存枠の内容に置き換わります。', '読み込む', () => records('save', loadSlot(i) ? `保存枠${i}を読み込みました。` : '読み込めませんでした。'), () => records('save'));
       return `<div class="slot"><b>保存枠${i}</b><span>${info}</span><button class="btn" data-nav="w${i}"><span>保存</span></button><button class="btn" data-nav="l${i}" ${q ? '' : 'disabled'}><span>読み込む</span></button></div>`;
     }).join('');
     h.out = () => void exportFile();
     h.in = () => openFile('.json,application/json', async (x) => {
       const t = await x.text().catch(() => '');
-      ask('このファイルを読み込みますか？', 'いまの大会、マイ選手、途中の試合、記録、編成、編集、育成が、ファイルの内容に置き換わります。', '読み込む', () => { let m = 'ファイルを読み込みました。'; try { importText(t); } catch { m = 'このファイルは読み込めませんでした。今のデータはそのままです。'; } records('save', m); }, () => records('save'));
+      ask('このファイルを読み込みますか？', 'いまの大会、マイ選手、経営モード、途中の試合、記録、編成、編集、育成が、ファイルの内容に置き換わります。', '読み込む', () => { let m = 'ファイルを読み込みました。'; try { importText(t); } catch { m = 'このファイルは読み込めませんでした。今のデータはそのままです。'; } records('save', m); }, () => records('save'));
     });
-    body = `<p class="note">大会・マイ選手・途中の試合・記録・編成・編集・育成は、進むたびに自動で保存しています。別に残しておきたいときに、保存枠やファイルを使ってください。${keepNote()}</p>${slots}<div class="row"><button class="btn" data-nav="out"><span>ファイルに書き出す</span></button><button class="btn" data-nav="in"><span>ファイルから読み込む</span></button></div><p class="msg" role="status">${note}</p>`;
+    body = `<p class="note">大会・マイ選手・経営モード・途中の試合・記録・編成・編集・育成は、進むたびに自動で保存しています。別に残しておきたいときに、保存枠やファイルを使ってください。${keepNote()}</p>${slots}<div class="row"><button class="btn" data-nav="out"><span>ファイルに書き出す</span></button><button class="btn" data-nav="in"><span>ファイルから読み込む</span></button></div><p class="msg" role="status">${note}</p>`;
   }
   const b = (i: string, n: string) => `<button class="btn ${i === tab ? 'on' : ''}" data-nav="${i}"><span>${n}</span></button>`;
   ui.show(`<section class="screen over comp"><div class="head"><h2>記録とセーブ</h2>${b('rec', '記録')}${b('goal', '通算得点')}${b('save', 'セーブ')}<span class="grow"></span><button class="btn primary" data-nav="back"><span>もどる</span></button></div><div class="list body">${body}</div></section>`, h, title, document.querySelector('.comp') ? undefined : 'back');

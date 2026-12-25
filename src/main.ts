@@ -10,6 +10,7 @@ import { QualityCtl } from './render/quality.ts';
 import { Match } from './sim/match.ts';
 import { Touch } from './input/touch.ts';
 import { DEFAULT_POS, saveSettings, settings, type SkillId } from './settings.ts';
+import { ballSvg, emblem } from './ui/emblem.ts';
 import { layoutStage, stage } from './ui/stage.ts';
 import { flagImg } from './data/flags.ts';
 import type { PlayerData, TeamData } from './sim/types.ts';
@@ -63,10 +64,12 @@ function setup() {
     const t = TEAMS[pick[id]], away = id === 'away' && clash();
     const kit = away ? t.away : t.kit;
     const dark = lum(kit.shirt) > 0.62 ? kit.shorts : kit.shirt;
-    return `<button class="side" data-nav="${id}" style="--c:${lum(dark) > 0.62 ? '#3a4660' : dark};--a:${kit.shirt === dark ? kit.accent : kit.shirt}"><span>${who}</span><strong>${esc(t.name)}</strong>${flagImg(t.id)}
-      <div class="bars">${([['spd', '速さ'], ['sht', 'シュート'], ['pas', 'パス'], ['def', '守備'], ['sta', '体力']] as const).map(([k, n]) => `<div>${n}<i style="--v:${(avg(t, k) - 40) * 1.7}%"></i></div>`).join('')}</div>
-      <span>フォーメーション ${esc(t.formation)}</span></button>`;
+    return `<button class="side ${id}" data-nav="${id}" style="--c:${lum(dark) > 0.62 ? '#3a4660' : dark}"><span class="who">${who}</span>
+      <span class="plate"><span>${emblem(t.id, t.code)}
+      <span class="bars">${([['spd', '速さ'], ['sht', 'シュート'], ['pas', 'パス'], ['def', '守備'], ['sta', '体力']] as const).map(([k, n], i) => `<span style="--i:${i}">${n}<i style="--v:${(avg(t, k) - 40) * 1.7}%"></i></span>`).join('')}</span></span></span>
+      <strong>${flagImg(t.id)}${esc(t.name)}</strong><span class="form">フォーメーション ${esc(t.formation)}</span></button>`;
   };
+  const change = input.device === 'touch' ? 'タップで変更' : '決定で変更';
   const cyc = (id: 'home' | 'away') => () => {
     const o = id === 'home' ? 'away' : 'home';
     do pick[id] = (pick[id] + 1) % TEAMS.length; while (pick[id] === pick[o]);
@@ -75,7 +78,7 @@ function setup() {
   const h: Record<string, () => void> = { home: cyc('home'), away: cyc('away'), go: () => (pick.pk ? startPk() : kickoff()), back: title, venue };
   const skill = choice(h, 'skill', '強さ', settings.skill, SKILL_NAMES, (v) => { settings.skill = v; saveSettings(); setup(); });
   for (const n of [3, 5, 7, 10]) h[`m${n}`] = () => { pick.half = n; setup(); };
-  ui.show(`<section class="screen setup"><h2>${pick.pk ? 'PK戦の準備' : '試合の準備'}</h2><div class="versus">${side('home', 'あなた（決定で変更）')}<b>VS</b>${side('away', '相手（決定で変更）')}</div>
+  ui.show(`<section class="screen setup"><h2>${pick.pk ? 'PK戦の準備' : '試合の準備'}</h2><div class="versus">${side('home', `あなた（${change}）`)}<div class="mid"><div class="vs"><b>VS</b><i>${pick.pk ? 'PK' : `${pick.half}<small>分</small>`}</i></div>${ballSvg}</div>${side('away', `相手（${change}）`)}</div>
     <div class="row opts">${skill}${pick.pk ? '' : `<div class="row"><span class="lab">前後半</span>${[3, 5, 7, 10].map((n) => `<button class="btn ${pick.half === n ? 'on' : ''}" data-nav="m${n}"><span>${n}分</span></button>`).join('')}</div>`}
     <button class="btn" data-nav="venue"><span>会場：${esc(VENUES[pick.venue].name)}</span></button><div class="row end"><button class="btn" data-nav="back"><span>もどる</span></button><button class="btn primary" data-nav="go"><span>${pick.pk ? 'はじめる' : 'キックオフ'}</span></button></div></div></section>`, h, title, document.querySelector('.setup') ? undefined : 'go');
 }

@@ -246,6 +246,7 @@ function pkEnd() {
 }
 const marks = (l: boolean[], pad = 0) => [...l.map((v) => `<i class="${v ? 'o' : 'x'}"></i>`), ...Array(Math.max(0, pad - l.length)).fill('<i></i>')].join('');
 const KEY_OF: Record<string, Action> = { Shift: 'dash', Z: 'pass', X: 'shoot', C: 'through', V: 'long', D: 'head' };
+const DASH_HOW = { flick: '指をさっとはじくと、離すまでダッシュ', always: '動かしている間はずっとダッシュ', far: '大きく動かすとダッシュ' };
 const TOUCH_OF: Record<string, string> = { A: '「パス」', B: '「ロング」', X: '「シュート」', Y: '「スルー」', RB: '「ダッシュ」', LB: '「ヘッド」' };
 function drills() {
   const h: Record<string, () => void> = { back: more };
@@ -537,10 +538,10 @@ function config(back: () => void) {
     choice(h, 'q', '画質', settings.quality, [['auto', '自動'], ['low', '軽い'], ['mid', '標準'], ['high', 'きれい']], (v) => { settings.quality = v; quality.apply(); redo(); }),
     choice(h, 'radar', '全体マップ', settings.radar, [['off', 'なし'], ['small', '小さく'], ['big', '大きく']], (v) => { settings.radar = v; redo(); }),
     `<div class="row two-in">${choice(h, 'sup', '必殺シュート', settings.special ? 'y' : 'n', [['y', 'あり'], ['n', 'なし']], (v) => { settings.special = v === 'y'; redo(); })}${choice(h, 'rep', 'ゴールのリプレイ', settings.replay ? 'y' : 'n', [['y', 'あり'], ['n', 'なし']], (v) => { settings.replay = v === 'y'; redo(); })}</div>`,
-    `<div class="row two-in">${choice(h, 'zoom', '選手の大きさ', settings.zoom, [['small', '小さい'], ['mid', 'ふつう'], ['big', '大きい']], (v) => { settings.zoom = v; redo(); })}${choice(h, 'dash', 'ダッシュ', settings.dash, [['easy', '軽く倒す'], ['always', 'いつも'], ['far', '大きく倒す']], (v) => { settings.dash = v; redo(); })}</div>`,
+    `<div class="row two-in">${choice(h, 'zoom', '選手の大きさ', settings.zoom, [['small', '小さい'], ['mid', 'ふつう'], ['big', '大きい']], (v) => { settings.zoom = v; redo(); })}${choice(h, 'dash', 'ダッシュ', settings.dash, [['flick', 'はじく'], ['always', 'いつも'], ['far', '大きく倒す']], (v) => { settings.dash = v; redo(); })}</div>`,
     choice(h, 'touch', 'スマホの操作', settings.touch, [['puni', 'なぞり操作'], ['pad', '画面のコントローラー']], (v) => { settings.touch = v; redo(); }),
   ];
-  const how = settings.touch === 'puni' ? '左半分をなぞると移動。ダッシュは、指を少しすべらせるだけ（「いつも」なら触れている間ずっと）。右半分はタップでパス、長押しでシュート、上へはじくとスルーパス、横へはじくとロングパス、下へはじくとヘディングダッシュ。' : '左のスティックで移動、右のボタンでパスやシュート。スティックを倒すとダッシュします。';
+  const how = settings.touch === 'puni' ? `左半分をゆっくりなぞると小走り、${DASH_HOW[settings.dash]}。右半分はタップでパス、長押しでシュート、上へはじくとスルーパス、横へはじくとロングパス、下へはじくとヘディングダッシュ。` : `左のスティックで移動、右のボタンでパスやシュート。スティックをゆっくり倒すと小走り、${DASH_HOW[settings.dash]}。`;
   ui.show(`<section class="screen over"><h2>設定</h2><div class="panel conf">${rows.join('')}<p>${how}</p>
     <div class="row"><button class="btn" data-nav="sound"><span>音の設定</span></button><button class="btn" data-nav="edit" ${settings.touch === 'pad' ? '' : 'disabled'}><span>大きさ・位置・濃さを調整</span></button><button class="btn" data-nav="keys"><span>キーとパッドの割り当て</span></button></div></div>
     <button class="btn primary" data-nav="back"><span>もどる</span></button></section>`, h, back, document.querySelector('.conf') ? undefined : 'back');

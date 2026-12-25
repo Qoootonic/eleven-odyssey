@@ -177,7 +177,7 @@ export class Match {
 
   newPlayer(id: number, team: TeamId, slot: number, info: PlayerData): Player {
     return {
-      id, team, slot, info, x: 0, z: 0, y: 0, vx: 0, vz: 0, ox: 0, oz: 0, face: 0, st: 'run', t: 0, dur: 0, kick: null, tx: 0, tz: 0, sprint: false,
+      id, team, slot, info, x: 0, z: 0, y: 0, vx: 0, vz: 0, ox: 0, oz: 0, face: 0, st: 'run', t: 0, dur: 0, kick: null, tx: 0, tz: 0, sprint: false, pace: 1,
       stamina: 1, yellow: 0, off: false, cool: 0, grace: 0, contact: 0, slid: false, think: 0, run: 0, offX: 0, offZ: 0, diveZ: 0, diveY: 0, react: -1, used: false,
     };
   }
@@ -439,6 +439,7 @@ export class Match {
       p.tx = p.x + gx * 4; p.tz = p.z + gz * 4;
       if (hyp(gx, gz) < 0.12) { p.tx = p.x; p.tz = p.z; }
       p.sprint = sprint;
+      if (stick && this.phase === 'play' && !coming && !pad.long) p.pace = sprint ? 1.06 : 0.88;
       if (solo && !stick && own !== p && !(this.phase === 'play' && coming) && !pad.long && !r) { // 1人だけの操作では、手を離すと持ち場へ戻る
         const a = anchor(this, p);
         p.tx = a.x; p.tz = a.z; p.sprint = hyp(a.x - p.x, a.z - p.z) > 12;
@@ -536,7 +537,7 @@ export class Match {
       const locked = this.restart?.taker === p.id;
       if (p.st === 'run' || p.st === 'kick' || p.st === 'celebrate') {
         const dx = p.tx - p.x, dz = p.tz - p.z, d = hyp(dx, dz);
-        let v = this.maxSpeed(p, p.sprint);
+        let v = this.maxSpeed(p, p.sprint) * (p.pace || 1);
         const heads = this.heading(p); // 足元で運ぶより速いが、曲がりにくく疲れやすい
         if (has) v *= heads ? 1.06 : p.sprint ? 0.9 : 0.95;
         if (p.st === 'kick') v *= 0.6;
@@ -565,8 +566,9 @@ export class Match {
       // 体力
       if (this.phase === 'play') {
         const sta = this.attr(p, 'sta'), scale = 5 / this.opts.halfMinutes;
-        p.stamina = clamp(p.stamina - (this.heading(p) ? 0.006 : sp > 7 ? 0.0021 : 0.0004) * (1.35 - 0.7 * sta) * scale * DT * 1.2, 0.1, 1);
+        p.stamina = clamp(p.stamina - (this.heading(p) ? 0.006 : sp > 7 ? (p.pace > 1 ? 0.0027 : 0.0021) : 0.0004) * (1.35 - 0.7 * sta) * scale * DT * 1.2, 0.1, 1);
       }
+      p.pace = 1;
       p.x = clamp(p.x, -HL - 3.5, HL + 3.5); p.z = clamp(p.z, -HW - 3, HW + 3);
     }
     // 体のぶつかり

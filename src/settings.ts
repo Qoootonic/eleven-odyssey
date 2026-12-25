@@ -28,11 +28,11 @@ export interface Settings {
   /** スティックでのダッシュ：指をはじく／動いている間ずっと／大きく倒したときだけ */
   dash: 'flick' | 'always' | 'far';
   /** 試合中の選手の大きさ（カメラの近さ） */
-  zoom: 'small' | 'mid' | 'big';
+  cam: 'small' | 'mid' | 'big';
 }
 export const DEFAULT_POS: Settings['pos'] = { stick: [0.15, 0.7], btns: [0.86, 0.66], dash: [0.69, 0.84] };
 const KEY = 'eleven-odyssey:settings';
-export const settings: Settings = { quality: 'auto', skill: 'normal', touch: 'puni', size: 1, opacity: 0.6, pos: structuredClone(DEFAULT_POS), vBgm: 0.6, vFx: 0.8, vVoice: 0.8, bankName: '', radar: 'small', special: true, replay: true, relayOnly: false, dash: 'flick', zoom: 'mid' };
+export const settings: Settings = { quality: 'auto', skill: 'normal', touch: 'puni', size: 1, opacity: 0.6, pos: structuredClone(DEFAULT_POS), vBgm: 0.6, vFx: 0.8, vVoice: 0.8, bankName: '', radar: 'small', special: true, replay: true, relayOnly: false, dash: 'flick', cam: 'mid' };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* 初期値で続行 */ }
 if (!['flick', 'always', 'far'].includes(settings.dash)) settings.dash = 'flick'; // 前の版の「軽く倒す」から移す
 export function saveSettings() { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* 保存なしで続行 */ } }

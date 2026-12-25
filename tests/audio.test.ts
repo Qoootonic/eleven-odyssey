@@ -5,6 +5,7 @@ import { TEAMS } from '../src/data/teams/index.ts';
 import { RATE, renderSong } from '../src/audio/render.ts';
 import { SFX, synth } from '../src/audio/sfx.ts';
 import { line } from '../src/audio/voice.ts';
+import { stretch } from '../src/audio/stretch.ts';
 import { CLIPS } from '../src/audio/voice.clips.ts';
 import type { MatchEvent } from '../src/sim/types.ts';
 import { Match } from '../src/sim/match.ts';
@@ -43,11 +44,21 @@ describe('実況', () => {
     o.goals = 1; expect(say()).toContain('equal'); g.goals = 2; expect(say()).toContain('lead'); g.goals = 3; expect(say()).toContain('more'); o.goals = 5; expect(say()).toContain('back');
     expect(line({ type: 'whistle', kind: 'full' }, m)![0]).toEqual(['full', `t:${TEAMS[1].id}`, 'win']);
   });
+  it('話す速さを変えると長さだけが変わり、声の高さと大きさは変わらない', () => {
+    const sr = 44100, x = Float32Array.from({ length: sr }, (_, i) => Math.sin((2 * Math.PI * 150 * i) / sr) * 0.5 + Math.sin((2 * Math.PI * 450 * i) / sr) * 0.2);
+    for (const r of [0.87, 1.15, 1.3]) {
+      const y = stretch(x, sr, r), m = y.subarray(4000, y.length - 4000);
+      expect(y.length / x.length).toBeCloseTo(1 / r, 2);
+      let up = 0, e = 0; for (let i = 1; i < m.length; i++) { if (m[i - 1] < 0 && m[i] >= 0) up++; e += m[i] * m[i]; }
+      const hz = (up * sr) / m.length; expect(Math.abs(hz - 150)).toBeLessThan(8); expect(Math.sqrt(e / m.length)).toBeGreaterThan(0.34);
+    }
+  });
   it('どの出来事の言葉も、録音がそろっている', () => {
     const m = new Match({ teams: [TEAMS[0], TEAMS[1]], halfMinutes: 5, humans: [true, false], seed: 1 }), t = 0 as const, name = '';
     const ev: MatchEvent[] = [{ type: 'super', move: 1, name, team: t } as MatchEvent, { type: 'post' }, { type: 'save', name }, { type: 'kick', power: 1 }, { type: 'card', color: 'red', team: t, name } as MatchEvent, { type: 'card', color: 'yellow', team: t, name } as MatchEvent, { type: 'foul', team: t, name }, { type: 'offside', team: t, name },
       ...(['throwin', 'goalkick', 'corner', 'freekick', 'penalty'] as const).map((kind) => ({ type: 'restart', kind, team: t }) as MatchEvent), { type: 'sub', team: t, out: '', in: '' }, ...[1, 5, 14].map((min) => ({ type: 'added', min }) as MatchEvent), { type: 'whistle', kind: 'half' }, { type: 'whistle', kind: 'full' }, { type: 'goal', team: t, name, own: true }];
-    for (const e of ev) for (let i = 0; i < 20; i++) { const l = line(e, m)!; expect(l, JSON.stringify(e)).not.toBeNull(); for (const k of l[0]) expect(CLIPS, k).toHaveProperty([k]); }
-    for (const q of TEAMS) expect(CLIPS).toHaveProperty([`t:${q.id}`]);
+    for (const e of ev) for (let i = 0; i < 20; i++) { const l = line(e, m)!; expect(l, JSON.stringify(e)).not.toBeNull(); for (const k of l[0]) for (const v of Object.keys(CLIPS)) expect(CLIPS[v], `${v} ${k}`).toHaveProperty([k]); }
+    expect(Object.keys(CLIPS).sort()).toEqual(['atsui', 'genki', 'onna', 'shibui']);
+    for (const q of TEAMS) for (const v of Object.values(CLIPS)) expect(v).toHaveProperty([`t:${q.id}`]);
   });
 });

@@ -5,7 +5,9 @@ import { CHARGE_TIME } from '../sim/const.ts';
 import type { Match } from '../sim/match.ts';
 import type { MatchEvent, RestartType } from '../sim/types.ts';
 import { flagImg } from '../data/flags.ts';
+import { settings } from '../settings.ts';
 import { esc } from './dom.ts';
+import { Radar } from './radar.ts';
 import { stage } from './stage.ts';
 
 const RESTART: Record<RestartType, string> = { kickoff: '', throwin: 'スローイン', goalkick: 'ゴールキック', corner: 'コーナーキック', freekick: 'フリーキック', penalty: 'ペナルティキック' };
@@ -17,17 +19,21 @@ export class Hud {
   private timer = 0;
   private queue: { cls: string; big: string; small: string; t: number; flags: string[] }[] = [];
   private cache: Record<string, string> = {};
+  private radar = new Radar();
+  private colors: [string, string] = ['', ''];
 
   constructor(root: HTMLElement) { this.root = root; }
 
   build(m: Match) {
     const c = (t: number) => (t === 1 && m.opts.useAway ? m.teams[1].data.away : m.teams[t].data.kit).shirt;
+    this.colors = [c(0), c(1)];
     this.root.innerHTML = `<div class="bug" data-e="bug"><div class="tm" style="--c:${c(0)}"><span>${flagImg(m.teams[0].data.id)}${esc(m.teams[0].data.code)}</span></div><div class="sc"><span data-e="s0"></span><i></i><span data-e="s1"></span></div>
       <div class="tm r" style="--c:${c(1)}"><span>${esc(m.teams[1].data.code)}${flagImg(m.teams[1].data.id)}</span></div><div class="time"><span data-e="clock"></span><b data-e="added" hidden></b></div></div>
       <div class="banner" data-e="banner"></div>
       ${[0, 1].map((t) => `<div class="tag" data-e="tag${t}" style="--k:${CURSOR_COLORS[t]}" hidden><span data-e="pw${t}" class="pw"><i data-e="pf${t}"></i></span><span data-e="nm${t}"></span><span class="arrow"></span></div>`).join('')}
       <div class="me" data-e="me" hidden><span data-e="mename"></span><span class="st"><i data-e="mest"></i></span></div><div class="help keys" data-e="help"></div>`;
     this.el = {}; this.cache = {}; this.queue = []; this.timer = 0;
+    this.root.append(this.radar.el);
     this.root.querySelectorAll<HTMLElement>('[data-e]').forEach((e) => { this.el[e.dataset.e!] = e; });
   }
   clear() { this.root.innerHTML = ''; this.el = {}; }
@@ -56,6 +62,11 @@ export class Hud {
   update(m: Match, view: View, input: Input, dt: number) {
     if (!this.el.s0) return;
     if (!m.noClock) this.clock(m);
+    const el = this.radar.el;
+    el.hidden = settings.radar === 'off' || m.noClock;
+    el.classList.toggle('big', settings.radar === 'big');
+    el.classList.toggle('left', input.device === 'touch' && settings.touch === 'pad'); // ボタンの列を避ける
+    if (!el.hidden) this.radar.draw(m, dt, this.colors);
     this.live(m, view, input, dt);
   }
   private clock(m: Match) {
@@ -104,7 +115,7 @@ export class Hud {
         this.cache.help = key;
         const l = att ? [['pass', 'パス'], ['shoot', 'シュート'], ['through', 'スルーパス'], ['long', 'ロングパス'], ['dash', 'ダッシュ'], ['head', 'ヘッド']] as const
           : [['pass', '選手切替'], ['shoot', 'スライディング'], ['through', 'GK飛び出し'], ['long', '体を寄せる'], ['dash', 'ダッシュ']] as const;
-        this.el.help.innerHTML = l.map(([a, n]) => `<kbd>${esc(k(a))}</kbd>${n}`).join('　');
+        this.el.help.innerHTML = l.map(([a, n]) => `<span><kbd>${esc(k(a))}</kbd>${n}</span>`).join('　 ');
       }
     }
   }

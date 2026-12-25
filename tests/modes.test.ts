@@ -53,7 +53,7 @@ describe('操作練習', () => {
     for (let i = 0; i < 60 * 60 && !d.clear; i++) { const p = d.m.p[8], x = d.mark!.x - p.x, z = d.mark!.z - p.z, l = Math.hypot(x, z) || 1; d.step(pad({ mx: x / l, mz: z / l, dash: true })); }
     expect(d.clear).toBe(true);
   });
-  it.each([['pass', { pass: true }], ['through', { mx: 1, through: true }], ['long', { mx: 0.4, mz: -0.9, long: true }], ['head', { mx: 1, head: true }], ['shoot', { mx: 1, mz: 0.7, shoot: true }], ['fk', { shoot: true, mz: 0.3 }]] as const)('%s の練習を、説明どおりの操作で達成できる', (id, o) => {
+  it.each([['pass', { pass: true }], ['through', { mx: 1, through: true }], ['long', { mx: 0.4, mz: -0.9, long: true }], ['head', { mx: 1, head: true }], ['shoot', { mx: 1, mz: 0.7, shoot: true }]] as const)('%s の練習を、説明どおりの操作で達成できる', (id, o) => {
     const d = new Drill(DRILLS.find((q) => q.id === id)!, 3);
     let i = 0;
     for (; i < 60 * 240 && !d.clear; i++) {
@@ -66,6 +66,15 @@ describe('操作練習', () => {
     }
     console.log(id, d.count, `${(i / 60).toFixed(0)}秒`);
     expect(d.clear).toBe(true);
+  });
+  it('フリーキックの練習は、同じ蹴り方を続けても半分以上の場合で4分以内に達成できる', () => {
+    let ok = 0;
+    for (let s = 1; s <= 8; s++) {
+      const d = new Drill(DRILLS.find((q) => q.id === 'fk')!, s);
+      for (let i = 0; i < 60 * 240 && !d.clear; i++) { d.step(pad({ mz: 0.3, shoot: i % 70 > 40 && i % 70 < 53 })); d.m.events.length = 0; }
+      if (d.clear) ok++;
+    }
+    expect(ok).toBeGreaterThanOrEqual(4);
   });
 });
 

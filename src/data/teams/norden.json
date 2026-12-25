@@ -7,6 +7,7 @@
   "away": {"shirt":"#ffffff","shorts":"#14213d","socks":"#ffffff","accent":"#c8202f","num":"#14213d"},
   "gk": {"shirt":"#3aa35b","shorts":"#173b23","socks":"#3aa35b","accent":"#173b23","num":"#ffffff"},
   "lineup": [1,3,4,5,2,11,6,8,7,9,10],
+  "tactics": {"mind":0,"line":0,"press":0,"style":"side"},
   "players": [
     {"no":1,"name":"ハルデン","pos":"GK","spd":58,"sht":30,"pas":64,"def":83,"sta":74,"skin":0,"hair":3},
     {"no":12,"name":"ヴィクセン","pos":"GK","spd":56,"sht":28,"pas":60,"def":76,"sta":73,"skin":0,"hair":1},

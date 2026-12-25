@@ -128,7 +128,7 @@ kbd { font: inherit; font-weight: 900; display: inline-block; min-width: 24px; p
 .tag .pw i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ffe03a 55%, #ff4b2b 82%); background-size: 72px 100%; }
 .me { position: absolute; bottom: max(14px, var(--sb)); left: max(18px, var(--sl)); background: rgb(10 23 64 / .82); color: #fff; padding: 6px 18px; transform: skewX(-8deg); display: flex; gap: 14px; align-items: center; }
 .me .st { background: rgb(255 255 255 / .28); }
-.help { position: absolute; bottom: max(14px, var(--sb)); right: max(18px, var(--sr)); color: #fff; font-size: 13px; text-shadow: 0 1px 3px #000; }
+.help { max-width: calc(50% - 30px - clamp(66px, 8.5cqw, 110px)); text-align: right; line-height: 2; position: absolute; bottom: max(14px, var(--sb)); right: max(18px, var(--sr)); color: #fff; font-size: 13px; text-shadow: 0 1px 3px #000; }
 .banner { position: absolute; top: 24%; left: 0; right: 0; text-align: center; color: #fff; pointer-events: none; }
 .banner > div { display: inline-block; background: var(--navy); padding: 8px 46px; transform: skewX(-8deg); animation: bin .22s cubic-bezier(.2, 1.4, .5, 1); box-shadow: 0 4px 0 rgb(0 0 0 / .25); }
 .banner b { display: block; font-size: clamp(24px, 3.4cqw, 42px); font-weight: 900; line-height: 1.15; }
@@ -208,3 +208,42 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 .flag { display: inline-block; width: auto; height: 1em; aspect-ratio: 3 / 2; object-fit: cover; vertical-align: -.12em; box-shadow: 0 0 0 1px rgb(10 23 64 / .25); }
 .bug .flag { margin-right: 9px; } .bug .tm.r .flag { margin: 0 0 0 9px; }
 .score .flag { margin-right: .4em; }
+
+/* 全体マップ */
+.radar { position: absolute; bottom: max(10px, var(--sb)); left: 50%; translate: -50% 0; width: clamp(132px, 17cqw, 220px); aspect-ratio: 110 / 73; border-radius: 4px; }
+.radar.left { left: 40.5%; }
+.radar.big { width: clamp(170px, 24cqw, 320px); }
+
+/* 編成 */
+.board { gap: 10px; justify-content: flex-start; align-items: stretch; padding-inline: max(20px, var(--sr)) ; }
+.board .head { display: flex; gap: 10px; align-items: center; } .board .head h2 { margin-right: 10px; white-space: nowrap; }
+.board .cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; }
+.pitch { position: relative; min-height: 250px; background: linear-gradient(90deg, transparent calc(50% - 1px), rgb(255 255 255 / .55) 0 calc(50% + 1px), transparent 0), repeating-linear-gradient(90deg, #2c8a45 0 10%, #27803f 10% 20%); border: 2px solid rgb(255 255 255 / .7); }
+.pitch::before, .pitch::after { content: ""; position: absolute; top: 24%; bottom: 24%; width: 14%; border: 2px solid rgb(255 255 255 / .55); } .pitch::before { left: -2px; } .pitch::after { right: -2px; }
+.dot { position: absolute; z-index: 1; translate: -50% -50%; border: 0; background: none; color: #fff; padding: 4px 6px; display: grid; justify-items: center; gap: 1px; cursor: pointer; outline: none; font-size: 13px; line-height: 1.15; white-space: nowrap; text-shadow: 0 0 3px #04200e, 0 1px 3px #04200e; }
+.dot b { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--c); border: 2px solid #fff; font-size: 14px; text-shadow: none; }
+.dot em { font-style: normal; color: var(--sun); } .dot i { width: 38px; height: 5px; background: rgb(0 0 0 / .5); } .dot i::after { content: ""; display: block; height: 100%; width: var(--v); background: #58e08c; } .dot i.low::after { background: #ff6a50; }
+.dot.focus b, .dot:hover b { border-color: var(--sun); box-shadow: 0 0 0 3px var(--sun); } .dot.sel b { background: var(--sun); color: var(--ink); } .dot.next span { color: var(--sun); }
+.board .right { display: flex; flex-direction: column; gap: 8px; min-height: 0; } .board .right > .btn { min-height: 40px; }
+.board .list { max-height: none; flex: 1; min-height: 0; align-content: start; padding: 4px 12px; }
+.board .bench { grid-auto-rows: max-content; } .board .bench .btn { white-space: nowrap; }
+.pcard { background: var(--deep); padding: 8px 14px 10px; } .pcard > div { display: flex; align-items: baseline; gap: 10px; } .pcard strong { font-size: 18px; } .pcard span { margin-left: auto; font-size: 14px; } .pcard small { font-size: 13px; color: var(--sun); }
+.pcard p { margin: 0; display: grid; grid-template-columns: 4.6em 1fr 1.8em; align-items: center; font-size: 13px; line-height: 1.45; } .pcard p i { height: 7px; background: rgb(255 255 255 / .2); } .pcard p i::after { content: ""; display: block; height: 100%; width: var(--v); background: var(--sun); }
+.note { margin: 0; font-size: 14px; }
+.plan { gap: 10px !important; } .plan .row { gap: 6px 10px; } .plan .lab { min-width: 100%; font-size: 14px; line-height: 1.2; } .plan .btn { min-width: 62px; min-height: 40px; justify-content: center; }
+.forms { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+
+/* 音の設定 */
+.vol { flex-wrap: nowrap; } .vol .btn { min-width: 56px; } .vol i { flex: 1; height: 12px; background: rgb(255 255 255 / .22); } .vol i::after { content: ""; display: block; height: 100%; width: var(--v); background: var(--sun); } .vol b { width: 1.6em; text-align: right; }
+.bank { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snd [data-status] { min-height: 1.5em; color: var(--sun); }
+@container (max-height: 480px) {
+  .board .head { gap: 6px; } .board .head h2 { font-size: 18px; } .board .head .btn { min-width: 0; padding: 4px 12px; font-size: 14px; white-space: nowrap; }
+  .board { padding-left: max(20px, var(--sl)); } .board .cols { gap: 10px; } .pitch { min-height: 230px; }
+  .dot { font-size: 12px; } .dot b { width: 26px; height: 26px; font-size: 13px; }
+  .conf .row { gap: 6px 10px; }
+}
+@container (max-width: 700px) { .board .cols { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } .board .head h2 { display: none; } }
+.help span { white-space: nowrap; }
+#hud:has(.radar.big:not([hidden])) .help { max-width: calc(50% - 30px - clamp(85px, 12cqw, 160px)); }
+.lic { white-space: pre-wrap; font: 500 13px/1.5 ui-monospace, Menlo, monospace; width: min(860px, 100%); display: block; background: var(--deep); -webkit-user-select: text; user-select: text; }

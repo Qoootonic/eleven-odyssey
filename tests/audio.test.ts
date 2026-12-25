@@ -1,0 +1,38 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { BasicMIDI } from 'spessasynth_core';
+import { TEAMS } from '../src/data/teams/index.ts';
+import { RATE, renderSong } from '../src/audio/render.ts';
+import { synth, type Sfx } from '../src/audio/sfx.ts';
+import { line } from '../src/audio/voice.ts';
+import { Match } from '../src/sim/match.ts';
+
+const file = (f: string) => { const b = readFileSync(`src/audio/assets/${f}`); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer; };
+const no = async () => {};
+describe('BGM', () => {
+  for (const s of ['menu', 'match', 'result']) it(`${s} が途切れなく鳴り、繰り返しのつなぎ目が目立たない`, async () => {
+    const midi = file(`${s}.mid`), [l, r] = await renderSong(midi, file('odyssey.sf3'), no);
+    expect(l.length / RATE).toBeCloseTo(BasicMIDI.fromArrayBuffer(midi).duration, 2);
+    let peak = 0;
+    for (let i = 0; i < l.length; i++) peak = Math.max(peak, Math.abs(l[i]), Math.abs(r[i]));
+    expect(peak).toBeGreaterThan(0.8); expect(peak).toBeLessThanOrEqual(0.9);
+    for (let i = 0; i + RATE * 2 <= l.length; i += RATE * 2) { let q = 0; for (let j = i; j < i + RATE * 2; j++) q += l[j] ** 2; expect(Math.sqrt(q / RATE / 2)).toBeGreaterThan(0.02); }
+    expect(Math.abs(l[0] - l[l.length - 1])).toBeLessThan(0.06);
+  });
+  it('サウンドフォントでないファイルは失敗として分かる', async () => { await expect(renderSong(file('menu.mid'), new Uint8Array(500).buffer, no)).rejects.toThrow(); });
+});
+describe('効果音', () => {
+  const all: Sfx[] = ['kick', 'shot', 'whistle', 'whistleLong', 'whistleEnd', 'post', 'net', 'save', 'tick', 'ok', 'cheer', 'groan', 'crowd'];
+  it('どれも鳴り、割れるほど大きくない', () => {
+    for (const n of all) for (const c of synth(n, 22050)) { const p = c.reduce((a, v) => Math.max(a, Math.abs(v)), 0); expect(Number.isFinite(p), n).toBe(true); expect(p, n).toBeGreaterThan(0.1); expect(p, n).toBeLessThan(1.6); }
+  });
+});
+describe('実況', () => {
+  it('得点の状況に合った言葉になり、選手名は話さない', () => {
+    const m = new Match({ teams: [TEAMS[0], TEAMS[1]], halfMinutes: 5, humans: [true, false], seed: 1 }), g = m.teams[0].stats, o = m.teams[1].stats;
+    const say = () => line({ type: 'goal', team: 0, name: '選手名', own: false }, m)![0];
+    g.goals = 1; expect(say()).toContain('先制点'); expect(say()).not.toContain('選手名');
+    o.goals = 1; expect(say()).toContain('同点'); g.goals = 2; expect(say()).toContain('勝ち越し'); g.goals = 3; expect(say()).toContain('リード'); o.goals = 5; expect(say()).toContain('一点を返し');
+    expect(line({ type: 'whistle', kind: 'full' }, m)![0]).toContain(`${TEAMS[1].name}の勝利`);
+  });
+});

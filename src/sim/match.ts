@@ -1,8 +1,8 @@
 import { BOX_D, BOX_HW, CHARGE_TIME, CIRCLE, DT, GOAL_H, GOAL_HW, HL, HW, MAX_SUBS, SPOT } from './const.ts';
 import { newBall, predict, stepBall, type PathPt } from './ball.ts';
-import { FORMATIONS, type Slot } from './formations.ts';
-import { emptyPad } from './types.ts';
-import type { Ball, Btn, GoalRec, Kick, KickKind, MatchEvent, Pad, Phase, Player, PlayerData, Restart, Stats, TeamData, TeamId } from './types.ts';
+import { fitness, FORMATIONS, reassign, type Slot } from './formations.ts';
+import { DEFAULT_TACTICS, emptyPad } from './types.ts';
+import type { Ball, Btn, GoalRec, Kick, KickKind, MatchEvent, Pad, Phase, Player, PlayerData, Restart, Stats, Tactics, TeamData, TeamId } from './types.ts';
 import { angDiff, clamp, hyp, lerp, Rng } from './util.ts';
 import { aiTeam, aiRestart, anchor, laneSafety, aiSubs } from './ai.ts';
 import { performKick, pickTarget } from './kick.ts';
@@ -18,7 +18,9 @@ export const SKILLS: Record<'easy' | 'normal' | 'hard', Skill> = {
 
 export interface TeamState {
   data: TeamData;
+  formation: string;
   slots: Slot[];
+  tactics: Tactics;
   bench: PlayerData[];
   pending: { out: number; in: number }[]; // out=選手id, in=背番号
   subs: number;
@@ -90,6 +92,8 @@ export class Match {
   /** GKが手で持っている時間 */
   holdT = 0;
   poss: TeamId = 0;
+  /** いまのチームがボールを持ってからの秒数 */
+  possT = 0;
   goals: GoalRec[] = [];
   events: MatchEvent[] = [];
   path: PathPt[] = [];
@@ -108,7 +112,7 @@ export class Match {
         this.p.push(this.newPlayer(team * 11 + slot, team, slot, info));
       });
       return {
-        data, slots, bench: data.players.filter((q) => !data.lineup.includes(q.no)), pending: [], subs: 0, stats: newStats(),
+        data, slots, formation: data.formation, tactics: { ...DEFAULT_TACTICS, ...data.tactics }, bench: data.players.filter((q) => !data.lineup.includes(q.no)), pending: [], subs: 0, stats: newStats(),
         human: o.humans[team], skill: o.humans[team] ? SKILLS.normal : SKILLS[o.skill ?? 'normal'],
         gk: team * 11, chaser: -1, cover: -1, think: 0, line: -20,
       };
@@ -127,7 +131,7 @@ export class Match {
   }
 
   // ───────── 小道具 ─────────
-  attr(p: Player, k: 'spd' | 'sht' | 'pas' | 'def' | 'sta') { return clamp((p.info[k] - 45) / 50, 0, 1); }
+  attr(p: Player, k: 'spd' | 'sht' | 'pas' | 'def' | 'sta') { return clamp((p.info[k] * fitness(p.info.pos, this.slotOf(p).pos) - 45) / 50, 0, 1); }
   maxSpeed(p: Player, sprint: boolean) {
     const a = this.attr(p, 'spd');
     const base = sprint ? 8.1 + 1.7 * a : 6 + 0.7 * a;
@@ -135,6 +139,20 @@ export class Match {
     return base * sk * (0.86 + 0.14 * Math.min(1, p.stamina * 1.4));
   }
   slotOf(p: Player) { return this.teams[p.team].slots[p.slot]; }
+  /** 陣形の変更。選手は近い枠へ移る */
+  setFormation(t: TeamId, name: string) {
+    const ts = this.teams[t], to = FORMATIONS[name];
+    if (!to || name === ts.formation) return;
+    const by = ts.slots.map((_, i) => this.p.find((p) => p.team === t && p.slot === i)!);
+    const r = reassign(ts.slots, to, by.map((p) => p.info.pos));
+    by.forEach((p, i) => { p.slot = r[i]; });
+    ts.slots = to; ts.formation = name;
+  }
+  /** 出場中の2人の位置を入れ替える。GKの枠は動かさない */
+  swapSlots(a: Player, b: Player) {
+    if (a.team !== b.team || this.isGK(a) || this.isGK(b)) return;
+    [a.slot, b.slot] = [b.slot, a.slot];
+  }
   isGK(p: Player) { return this.teams[p.team].gk === p.id; }
   free(p: Player) { return !p.off && p.st === 'run'; }
   owner() { return this.ball.owner >= 0 ? this.p[this.ball.owner] : null; }
@@ -186,7 +204,7 @@ export class Match {
   // ───────── 1ステップ ─────────
   step(pads: [Pad | null, Pad | null]) {
     this.tick++;
-    const b = this.ball;
+    const b = this.ball, poss = this.poss;
     b.ox = b.x; b.oy = b.y; b.oz = b.z;
     for (const p of this.p) { p.ox = p.x; p.oz = p.z; }
     if (this.phase === 'halftime' || this.phase === 'fulltime') { this.phaseT += DT; return; }
@@ -209,6 +227,7 @@ export class Match {
       this.tackles();
       if (b.owner < 0) this.contacts();
       this.teams[this.poss].stats.poss += DT;
+      this.possT = this.poss === poss ? this.possT + DT : 0;
       if (this.pass && (this.pass.t += DT) > 4) this.pass = null;
     }
     this.holdT = b.held ? this.holdT + DT : 0;

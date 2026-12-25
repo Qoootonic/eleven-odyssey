@@ -15,6 +15,18 @@ export interface PlayerData {
   hair?: number;
 }
 export interface Kit { shirt: string; shorts: string; socks: string; accent: string; num: string }
+/** 戦術。0 はふつう */
+export interface Tactics {
+  /** 攻守の重心 */
+  mind: -1 | 0 | 1;
+  /** 守備ラインの高さ */
+  line: -1 | 0 | 1;
+  /** 前からの守備の強さ */
+  press: -1 | 0 | 1;
+  /** 攻め方 */
+  style: 'balance' | 'side' | 'center' | 'counter';
+}
+export const DEFAULT_TACTICS: Tactics = { mind: 0, line: 0, press: 0, style: 'balance' };
 export interface TeamData {
   id: string;
   name: string;
@@ -26,6 +38,7 @@ export interface TeamData {
   /** 先発の背番号。formation の枠の順 */
   lineup: number[];
   players: PlayerData[];
+  tactics?: Tactics;
 }
 
 export interface Pad {

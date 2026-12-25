@@ -3,7 +3,7 @@ import { keyName, padName } from '../input/input.ts';
 import { CURSOR_COLORS, type View } from '../render/view.ts';
 import { CHARGE_TIME } from '../sim/const.ts';
 import { HALF_END, SUPERS, type Match } from '../sim/match.ts';
-import type { MatchEvent, RestartType } from '../sim/types.ts';
+import type { MatchEvent, RestartType, TeamId } from '../sim/types.ts';
 import { flagImg } from '../data/flags.ts';
 import { settings } from '../settings.ts';
 import { esc } from './dom.ts';
@@ -22,6 +22,8 @@ export class Hud {
   private radar = new Radar();
   private colors: [string, string] = ['', ''];
 
+  /** オンライン対戦で自分が操作する側。それ以外は -1 */
+  me: TeamId | -1 = -1;
   constructor(root: HTMLElement) { this.root = root; }
 
   build(m: Match) {
@@ -32,7 +34,7 @@ export class Hud {
       <div class="banner" data-e="banner"></div>
       ${[0, 1].map((t) => `<div class="tag" data-e="tag${t}" style="--k:${CURSOR_COLORS[t]}" hidden><span data-e="pw${t}" class="pw"><i data-e="pf${t}"></i></span><span data-e="nm${t}"></span><span class="arrow"></span></div>`).join('')}
       <div class="me" data-e="me" hidden><span data-e="mename"></span><span class="st"><i data-e="mest"></i></span></div><div class="help keys" data-e="help"></div><div class="replay" data-e="replay"></div>`;
-    this.root.classList.toggle('duo', m.teams[0].human && m.teams[1].human);
+    this.root.classList.toggle('duo', this.me < 0 && m.teams[0].human && m.teams[1].human);
     this.el = {}; this.cache = {}; this.queue = []; this.timer = 0;
     this.root.append(this.radar.el);
     this.root.querySelectorAll<HTMLElement>('[data-e]').forEach((e) => { this.el[e.dataset.e!] = e; });
@@ -98,7 +100,7 @@ export class Hud {
     }
 
     for (const t of [0, 1]) {
-      const on = !m.hideCursor && m.teams[t].human && (m.phase === 'play' || m.phase === 'ready' || m.phase === 'dead'), c = m.ctrl[t], p = m.p[c.cur], tag = this.el[`tag${t}`];
+      const on = !m.hideCursor && (this.me < 0 || this.me === t) && m.teams[t].human && (m.phase === 'play' || m.phase === 'ready' || m.phase === 'dead'), c = m.ctrl[t], p = m.p[c.cur], tag = this.el[`tag${t}`];
       tag.hidden = !on || p.off;
       if (tag.hidden) continue;
       const s = view.screenOf(p.id);
@@ -108,7 +110,7 @@ export class Hud {
       this.el[`pw${t}`].style.visibility = ch > 0.14 ? 'visible' : 'hidden';
       this.el[`pf${t}`].style.width = `${ch * 100}%`;
     }
-    const h = m.teams[0].human ? 0 : 1;
+    const h: TeamId = this.me !== -1 ? this.me : m.teams[0].human ? 0 : 1;
     this.el.me.hidden = !m.teams[h].human;
     if (m.teams[h].human) {
       const p = m.p[m.ctrl[h].cur];

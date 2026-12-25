@@ -1,3 +1,4 @@
+import { atan2, cos, exp, sin } from './dmath.ts';
 import { BOX_D, BOX_HW, CHARGE_TIME, CIRCLE, DT, GOAL_H, GOAL_HW, HL, HW, MAX_SUBS, ROLL, SPOT } from './const.ts';
 import { newBall, predict, stepBall, type PathPt } from './ball.ts';
 import { fitness, FORMATIONS, reassign, type Slot } from './formations.ts';
@@ -170,7 +171,7 @@ export class Match {
     this.sp[p.team] = 0; p.grace = 0.8;
     this.dropHead();
     this.startKick(p, { kind: 'shot', c: 0.8, dx: this.dir[p.team], dz: 0, t: 0.42, aimZ: aim, sup: mv });
-    p.face = Math.atan2(-p.z, HL * this.dir[p.team] - p.x);
+    p.face = atan2(-p.z, HL * this.dir[p.team] - p.x);
     this.events.push({ type: 'super', team: p.team, name: p.info.name, move: mv });
   }
 
@@ -364,7 +365,7 @@ export class Match {
       else {
         if (pressed('pass')) { this.switchPlayer(t); p = this.p[c.cur]; }
         if (pressed('shoot') && this.free(p) && !this.isGK(p)) {
-          const a = stick ? Math.atan2(pad.mz, pad.mx) : p.face;
+          const a = stick ? atan2(pad.mz, pad.mx) : p.face;
           this.slide(p, a);
         }
       }
@@ -374,11 +375,11 @@ export class Match {
     if (setPiece && r) {
       const k = this.p[r.taker];
       this.setCur(t, k.id);
-      if (stick) k.face += clamp(angDiff(Math.atan2(pad.mz, pad.mx), k.face), -4 * DT, 4 * DT);
+      if (stick) k.face += clamp(angDiff(atan2(pad.mz, pad.mx), k.face), -4 * DT, 4 * DT);
       if (c.buf && this.phaseT > 0.25 && k.st === 'run') {
         const { btn, c: pow } = c.buf;
         c.buf = null;
-        const dx = Math.cos(k.face), dz = Math.sin(k.face);
+        const dx = cos(k.face), dz = sin(k.face);
         if (r.type === 'penalty') this.startKick(k, { kind: 'shot', c: pow, dx, dz, t: 0.3, aimZ: stick ? pad.mz * 3.3 : 0 });
         else if (r.type === 'throwin') this.startKick(k, { kind: btn === 'long' || btn === 'shoot' ? 'long' : 'pass', c: pow, dx, dz, t: 0.15 });
         else this.kickBtn(k, btn, pow, dx, dz, stick ? pad.mz : 0, 0.18);
@@ -392,11 +393,11 @@ export class Match {
     if (own === p && this.free(p) && c.buf) {
       const { btn, c: pow } = c.buf;
       c.buf = null;
-      const a = stick ? Math.atan2(pad.mz, pad.mx) : p.face;
+      const a = stick ? atan2(pad.mz, pad.mx) : p.face;
       if (this.heading(p)) { // シュートは落として強いボレー、ほかは頭でつなぐ
         const shot = btn === 'shoot';
         b.y = shot ? 0.9 : b.y;
-        performKick(this, p, { kind: shot ? 'shot' : btn, c: pow, dx: Math.cos(a), dz: Math.sin(a), t: 0, aimZ: shot && stick && pad.mz ? pad.mz * 3.25 : undefined }, !shot);
+        performKick(this, p, { kind: shot ? 'shot' : btn, c: pow, dx: cos(a), dz: sin(a), t: 0, aimZ: shot && stick && pad.mz ? pad.mz * 3.25 : undefined }, !shot);
         this.setState(p, shot ? 'kick' : 'jump', shot ? 0.3 : 0.4);
         if (shot) p.t = 0.1;
         return;
@@ -406,7 +407,7 @@ export class Match {
         this.startSuper(p, stick && Math.abs(pad.mz) > 0.3 ? Math.sign(pad.mz) : g.z > 0 ? -1 : 1);
         return;
       }
-      this.kickBtn(p, btn, pow, Math.cos(a), Math.sin(a), stick ? pad.mz : 0);
+      this.kickBtn(p, btn, pow, cos(a), sin(a), stick ? pad.mz : 0);
     }
 
     // 移動
@@ -434,7 +435,7 @@ export class Match {
         gx = lerp(gx, dx / d, w); gz = lerp(gz, dz / d, w);
         sprint = sprint || d > 2.2;
       }
-      if (this.heading(p)) { sprint = true; if (hyp(gx, gz) < 0.12) { gx = Math.cos(p.face); gz = Math.sin(p.face); } }
+      if (this.heading(p)) { sprint = true; if (hyp(gx, gz) < 0.12) { gx = cos(p.face); gz = sin(p.face); } }
       p.tx = p.x + gx * 4; p.tz = p.z + gz * 4;
       if (hyp(gx, gz) < 0.12) { p.tx = p.x; p.tz = p.z; }
       p.sprint = sprint;
@@ -512,7 +513,7 @@ export class Match {
     this.setState(p, 'slide', 0.78);
     p.face = a; p.slid = false;
     const v = Math.max(9.2, hyp(p.vx, p.vz) + 1.5);
-    p.vx = Math.cos(a) * v; p.vz = Math.sin(a) * v;
+    p.vx = cos(a) * v; p.vz = sin(a) * v;
     p.stamina = Math.max(0, p.stamina - 0.004);
   }
 
@@ -551,15 +552,15 @@ export class Match {
       const sp = hyp(p.vx, p.vz);
       if (!locked && (p.st === 'run' || p.st === 'celebrate')) {
         let want = p.face;
-        if (sp > 1.2) want = Math.atan2(p.vz, p.vx);
-        else if (!has) want = Math.atan2(b.z - p.z, b.x - p.x);
+        if (sp > 1.2) want = atan2(p.vz, p.vx);
+        else if (!has) want = atan2(b.z - p.z, b.x - p.x);
         // GKは常にボールを向く
-        if (this.isGK(p) && !has && sp < 6) want = Math.atan2(b.z - p.z, b.x - p.x);
+        if (this.isGK(p) && !has && sp < 6) want = atan2(b.z - p.z, b.x - p.x);
         p.face += clamp(angDiff(want, p.face), -13 * DT, 13 * DT);
       }
       // 高さ（ジャンプ・ダイブ）
-      if (p.st === 'jump') p.y = Math.max(0, Math.sin((p.t / p.dur) * Math.PI) * 0.55);
-      else if (p.st === 'dive') p.y = Math.max(0, Math.sin(Math.min(1, p.t / 0.55) * Math.PI) * 0.35 * p.diveY);
+      if (p.st === 'jump') p.y = Math.max(0, sin((p.t / p.dur) * Math.PI) * 0.55);
+      else if (p.st === 'dive') p.y = Math.max(0, sin(Math.min(1, p.t / 0.55) * Math.PI) * 0.35 * p.diveY);
       else p.y = 0;
       // 体力
       if (this.phase === 'play') {
@@ -588,28 +589,28 @@ export class Match {
       const r = this.restart!, k = this.p[r.taker];
       if (b.owner !== r.taker) return;
       const thr = r.type === 'throwin', gap = thr ? 0 : k.kick ? 0.45 : 0.9;
-      k.x = r.x - Math.cos(k.face) * gap; k.z = r.z - Math.sin(k.face) * gap;
+      k.x = r.x - cos(k.face) * gap; k.z = r.z - sin(k.face) * gap;
       b.x = r.x; b.z = r.z; b.y = thr ? 2.1 : 0; b.vx = b.vy = b.vz = 0;
       return;
     }
     if (b.head >= 0 && (b.owner !== b.head || (b.headT += DT) > 3.2)) this.dropHead();
     if (o && b.head === o.id) { // 頭の上で小さく弾ませる
-      const k = 1 - Math.exp(-22 * DT);
+      const k = 1 - exp(-22 * DT);
       b.vx = o.vx; b.vz = o.vz; b.vy = 0;
-      b.x += o.vx * DT + (o.x + Math.cos(o.face) * 0.34 - b.x) * k;
-      b.z += o.vz * DT + (o.z + Math.sin(o.face) * 0.34 - b.z) * k;
-      const y = 1.68 + 0.5 * Math.abs(Math.sin(b.headT * 7.5));
-      b.y += (y - b.y) * (b.headT < 0.25 ? 1 - Math.exp(-14 * DT) : 1);
+      b.x += o.vx * DT + (o.x + cos(o.face) * 0.34 - b.x) * k;
+      b.z += o.vz * DT + (o.z + sin(o.face) * 0.34 - b.z) * k;
+      const y = 1.68 + 0.5 * Math.abs(sin(b.headT * 7.5));
+      b.y += (y - b.y) * (b.headT < 0.25 ? 1 - exp(-14 * DT) : 1);
       return;
     }
     if (o) {
-      const sp = hyp(o.vx, o.vz), fx = Math.cos(o.face), fz = Math.sin(o.face);
+      const sp = hyp(o.vx, o.vz), fx = cos(o.face), fz = sin(o.face);
       if (b.held) {
         b.x = o.x + fx * 0.38; b.z = o.z + fz * 0.38; b.y = 1.05 + o.y; b.vx = b.vy = b.vz = 0;
         return;
       }
-      const dist = sp > 7 ? 0.95 + 0.42 * Math.sin(this.tick * 0.21) : 0.62 + 0.1 * Math.sin(this.tick * 0.3);
-      const k = 1 - Math.exp(-20 * DT);
+      const dist = sp > 7 ? 0.95 + 0.42 * sin(this.tick * 0.21) : 0.62 + 0.1 * sin(this.tick * 0.3);
+      const k = 1 - exp(-20 * DT);
       b.vx = o.vx; b.vz = o.vz; b.vy = 0;
       b.x += o.vx * DT + (o.x + fx * dist - b.x) * k;
       b.z += o.vz * DT + (o.z + fz * dist - b.z) * k;
@@ -625,10 +626,10 @@ export class Match {
     const b = this.ball, o = this.owner();
     for (const p of this.p) {
       if (p.st !== 'slide' || p.slid || p.t > 0.5) continue;
-      const fx = p.x + Math.cos(p.face) * 0.8, fz = p.z + Math.sin(p.face) * 0.8;
+      const fx = p.x + cos(p.face) * 0.8, fz = p.z + sin(p.face) * 0.8;
       const db = hyp(fx - b.x, fz - b.z);
       if (o && o.team !== p.team && !b.held) {
-        const behind = Math.cos(angDiff(p.face, o.face)) > 0.55 && (p.x - o.x) * Math.cos(o.face) + (p.z - o.z) * Math.sin(o.face) < 0;
+        const behind = cos(angDiff(p.face, o.face)) > 0.55 && (p.x - o.x) * cos(o.face) + (p.z - o.z) * sin(o.face) < 0;
         const body = hyp(fx - o.x, fz - o.z);
         if (db < 0.95 && b.y < 0.8) {
           p.slid = true;
@@ -637,7 +638,7 @@ export class Match {
           if (foul) { this.foul(p, o, behind ? 1 : 0.4); return; }
           if (this.rng.next() < 0.62 + 0.33 * def) {
             this.setState(o, 'stagger', 0.55);
-            this.release(p, Math.cos(p.face) * 5 + this.rng.range(-2, 2), 0.6, Math.sin(p.face) * 5 + this.rng.range(-2, 2));
+            this.release(p, cos(p.face) * 5 + this.rng.range(-2, 2), 0.6, sin(p.face) * 5 + this.rng.range(-2, 2));
             b.lastTouch = p.id; b.lastTeam = p.team;
             o.cool = 0.6; p.cool = 0.35;
             this.poss = p.team;
@@ -661,7 +662,7 @@ export class Match {
         p.slid = true;
         this.touch(p);
         if (this.phase !== 'play') return;
-        this.release(p, Math.cos(p.face) * 9 + b.vx * 0.1, 1, Math.sin(p.face) * 9 + b.vz * 0.1);
+        this.release(p, cos(p.face) * 9 + b.vx * 0.1, 1, sin(p.face) * 9 + b.vz * 0.1);
         p.cool = 0.3; b.shotBy = -1;
         this.events.push({ type: 'kick', power: 0.4 });
       }
@@ -675,7 +676,7 @@ export class Match {
       if (d > 1.05) continue;
       const gk = this.isGK(p) && this.inBox(t, b.x, b.z);
       const human = this.isHuman(p), push = human && this.ctrl[t].prev.long;
-      const front = -((p.x - c.x) * Math.cos(c.face) + (p.z - c.z) * Math.sin(c.face)) / (hyp(p.x - c.x, p.z - c.z) || 1); // 1=真後ろ
+      const front = -((p.x - c.x) * cos(c.face) + (p.z - c.z) * sin(c.face)) / (hyp(p.x - c.x, p.z - c.z) || 1); // 1=真後ろ
       const def = this.attr(p, 'def'), keep = (this.attr(c, 'pas') + this.attr(c, 'spd')) / 2;
       let rate = 1.5 + 2.2 * def - 1.1 * keep;
       if (front > 0.4) rate *= 0.3;
@@ -864,7 +865,7 @@ export class Match {
         const cx = HL * Math.sign(b.x || 1) - 6 * Math.sign(b.x || 1), cz = (s.z >= 0 ? 1 : -1) * (HW - 5);
         s.tx = cx; s.tz = cz; s.sprint = true;
         for (const q of this.mates(s.team)) if (q !== s && !this.isGK(q)) {
-          const a = q.id * 0.8; q.tx = s.x + Math.cos(a) * 1.7; q.tz = s.z + Math.sin(a) * 1.7; q.sprint = false;
+          const a = q.id * 0.8; q.tx = s.x + cos(a) * 1.7; q.tz = s.z + sin(a) * 1.7; q.sprint = false;
         }
       }
       if (this.phaseT > 3.6 && !this.wiped) { this.wiped = true; this.events.push({ type: 'wipe' }); }
@@ -1012,7 +1013,7 @@ export class Match {
           if (p.team === o && hyp(p.x, p.z) < CIRCLE + 0.5) p.x = -pd * (CIRCLE + 0.8);
         }
         put(byDist(rest, 0, 0)[0], -d * 6, 3);
-        k.face = Math.atan2(3, -d * 6);
+        k.face = atan2(3, -d * 6);
         break;
       }
       case 'throwin': {
@@ -1035,12 +1036,12 @@ export class Match {
         put(left[0], d * (HL - 0.8), side * 3.2); put(left[1], d * 45, side * 9); put(left[2], d * 36, side * 6); put(left[3], d * 40, side * 20);
         put(up, d * 14, -side * 8);
         this.p[this.teams[o].gk].z = -side * 0.4;
-        k.face = Math.atan2(-side, d * 0.35 * -1);
+        k.face = atan2(-side, d * 0.35 * -1);
         break;
       }
       case 'freekick': {
         const gx = d * HL, gd = hyp(gx - r.x, r.z);
-        k.face = Math.atan2(-r.z, gx - r.x);
+        k.face = atan2(-r.z, gx - r.x);
         if (r.x * d > 12) {
           const l = [...rest].sort((p, q) => this.slotOf(q).d - this.slotOf(p).d);
           const line = Math.max(r.x * d + 1, Math.min(42, r.x * d + 10));
@@ -1050,9 +1051,9 @@ export class Match {
           let pool = mark([...des], inb, 1);
           const n = gd < 34 ? (gd < 26 ? 4 : 3) : 0;
           if (n) {
-            const near = Math.sign(r.z) * 1.9, a = Math.atan2(near - r.z, gx - r.x);
+            const near = Math.sign(r.z) * 1.9, a = atan2(near - r.z, gx - r.x);
             pool = byDist(pool, r.x, r.z);
-            for (let i = 0; i < n; i++) put(pool.shift(), r.x + Math.cos(a) * CIRCLE - Math.sin(a) * (i - (n - 1) / 2) * 0.75, r.z + Math.sin(a) * CIRCLE + Math.cos(a) * (i - (n - 1) / 2) * 0.75);
+            for (let i = 0; i < n; i++) put(pool.shift(), r.x + cos(a) * CIRCLE - sin(a) * (i - (n - 1) / 2) * 0.75, r.z + sin(a) * CIRCLE + cos(a) * (i - (n - 1) / 2) * 0.75);
             this.p[this.teams[o].gk].z = -Math.sign(r.z) * 0.8;
           }
         }
@@ -1083,7 +1084,7 @@ export class Match {
     }
     b.owner = k.id;
     for (const p of this.p) {
-      if (!p.off && p !== k) p.face = Math.atan2(b.z - p.z, b.x - p.x);
+      if (!p.off && p !== k) p.face = atan2(b.z - p.z, b.x - p.x);
       p.ox = p.x; p.oz = p.z; p.tx = p.x; p.tz = p.z;
     }
     for (const q of [0, 1] as TeamId[]) {

@@ -57,3 +57,5 @@ export function earn(t: TeamData, g: [number, number], skill: SkillId): number {
   (growth[t.id] ??= { pt: 0, up: {} }).pt += n;
   return n;
 }
+/** 編集と育成を除いた元のチーム。オンライン対戦では、両方の端末で同じになるようこれを使う */
+export const origOf = (id: string): TeamData | null => { const t = ORIG.get(id); return t ? structuredClone(t) : null; };

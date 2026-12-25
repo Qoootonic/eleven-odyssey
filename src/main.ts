@@ -20,10 +20,14 @@ import { QualityCtl } from './render/quality.ts';
 import { freeze, Match, mvp, rating, SUPERS, thaw } from './sim/match.ts';
 import { Touch } from './input/touch.ts';
 import { DEFAULT_POS, saveSettings, settings, type SkillId } from './settings.ts';
+import { NetGame } from './net/game.ts';
+import { DIRECT_GAP, RELAY_GAP } from './net/link.ts';
+import { Online, type NetStart } from './ui/online.ts';
 import { ballSvg, emblem } from './ui/emblem.ts';
 import { layoutStage, stage } from './ui/stage.ts';
 import { flagImg } from './data/flags.ts';
-import type { Pad, TeamData, TeamId, Weather } from './sim/types.ts';
+import { emptyPad } from './sim/types.ts';
+import type { Pad, TeamData, Tactics, TeamId, Weather } from './sim/types.ts';
 import { Rng } from './sim/util.ts';
 import { FORMATIONS } from './sim/formations.ts';
 import { sound } from './audio/audio.ts';
@@ -52,6 +56,9 @@ const quality = new QualityCtl(view);
 let match: Match;
 let pk: Shootout | null = null;
 let drill: Drill | null = null;
+let net: NetGame | null = null; // オンライン対戦の試合
+/** 自分が操作する側。オンライン対戦で部屋に入った側だけ 1 になる */
+const side = (): TeamId => net?.ls.me ?? 0;
 let live = false; // true=自分の試合、false=背景のデモ
 let paused = false;
 const pick = { home: 0, away: 1, half: 5, venue: Math.floor(Math.random() * VENUES.length), grass: 'stripe' as GrassId, pk: false, tie: 'draw' as Tie, mode: 'play' as Mode, weather: 'sunny' as Weather, time: 'day' as DayTime };
@@ -75,11 +82,12 @@ let intro = 0; // 試合前に会場を見渡す残り時間
 
 // ───────── 画面 ─────────
 function demo() {
-  live = false; paused = false; pk = null; drill = null; chal = null; view.mark = null; stopShow();
+  endNet(); live = false; paused = false; pk = null; drill = null; chal = null; view.mark = null; stopShow();
   match = new Match({ teams: [TEAMS[0], TEAMS[1 + Math.floor(Math.random() * (TEAMS.length - 1))]], halfMinutes: 5, humans: [false, false], useAway: false, special: true });
   intro = 0; view.wide = 0; view.attract = true; view.setMatch(match, pick.venue, pick.grass); hud.clear(); coachBar();
 }
 function title() {
+  online.leave();
   if (live || !match) demo();
   game = plain(); pick.mode = 'play'; pick.pk = false;
   const m = save.mid, b = (id: string, n: string, cls = '') => `<button class="btn ${cls}" data-nav="${id}"><span>${n}</span></button>`;
@@ -90,8 +98,8 @@ function title() {
 }
 /** PK戦や2人対戦など */
 function more() {
-  const l: [string, string, () => void][] = [['duo', '2人対戦<small>同じ画面で2人が対戦。コントローラーを使います</small>', () => { pick.mode = 'duo'; setup(); }], ['chal', 'チャレンジ<small>残り時間と点差のお題に挑む</small>', () => challenges()], ['coach', '監督モード<small>作戦と交代だけを指示する</small>', () => { pick.mode = 'coach'; setup(); }], ['pk', 'PK戦<small>5本ずつ蹴って決着をつける</small>', () => { pick.pk = true; setup(); }], ['drill', '操作練習<small>パスやシュートを1つずつ覚える</small>', drills]];
-  ui.show(`<section class="screen over"><h2>いろいろな試合</h2><div class="menu wide more">${l.map(([i, n], k) => `<button class="btn ${k ? '' : 'primary'}" data-nav="${i}"><span>${n}</span></button>`).join('')}<button class="btn" data-nav="back"><span>もどる</span></button></div></section>`, { ...Object.fromEntries(l.map(([i, , f]) => [i, f])), back: title }, title, 'duo');
+  const l: [string, string, () => void][] = [['net', 'オンライン対戦<small>離れた友達と1対1で対戦する</small>', () => online.menu()], ['duo', '2人対戦<small>同じ画面で2人が対戦。コントローラーを使います</small>', () => { pick.mode = 'duo'; setup(); }], ['chal', 'チャレンジ<small>残り時間と点差のお題に挑む</small>', () => challenges()], ['coach', '監督モード<small>作戦と交代だけを指示する</small>', () => { pick.mode = 'coach'; setup(); }], ['pk', 'PK戦<small>5本ずつ蹴って決着をつける</small>', () => { pick.pk = true; setup(); }], ['drill', '操作練習<small>パスやシュートを1つずつ覚える</small>', drills]];
+  ui.show(`<section class="screen over"><h2>いろいろな試合</h2><div class="menu wide more">${l.map(([i, n], k) => `<button class="btn ${k ? '' : 'primary'}" data-nav="${i}"><span>${n}</span></button>`).join('')}<button class="btn" data-nav="back"><span>もどる</span></button></div></section>`, { ...Object.fromEntries(l.map(([i, , f]) => [i, f])), back: title }, title, 'net');
 }
 function editPick(now = 'japan') {
   pickTeam('育成と編集', now, YOMI, (t) => editScreen({ ui, ask }, t, () => { commit(); editPick(t.id); }), title);
@@ -137,16 +145,17 @@ const avg = (t: TeamData, k: 'spd' | 'sht' | 'pas' | 'def' | 'sta') => {
   const l = t.lineup.map((n) => t.players.find((p) => p.no === n)!).filter((p) => (k === 'sht' ? p.pos !== 'GK' && p.pos !== 'DF' : k === 'def' ? p.pos !== 'FW' : p.pos !== 'GK'));
   return Math.round(l.reduce((s, p) => s + p[k], 0) / l.length);
 };
-function setup() {
-  const side = (id: 'home' | 'away', who: string) => {
-    const t = id === 'home' ? homeTeam() : awayTeam(), away = id === 'away' && clash();
+/** 試合の準備で左右に並べるチームの札 */
+function sideHtml(id: 'home' | 'away', who: string, t: TeamData, away: boolean, fixed = false) {
     const kit = away ? t.away : t.kit;
     const dark = lum(kit.shirt) > 0.62 ? kit.shorts : kit.shirt;
-    return `<button class="side ${id}" data-nav="${id}" style="--c:${lum(dark) > 0.62 ? '#3a4660' : dark}"><span class="who">${who}</span>
+    return `<button class="side ${id}" ${fixed ? 'disabled' : `data-nav="${id}"`} style="--c:${lum(dark) > 0.62 ? '#3a4660' : dark}"><span class="who">${who}</span>
       <span class="plate"><span>${emblem(t.id, t.code)}
       <span class="bars">${([['spd', '速さ'], ['sht', 'シュート'], ['pas', 'パス'], ['def', '守備'], ['sta', '体力']] as const).map(([k, n], i) => `<span style="--i:${i}">${n}<i style="--v:${(avg(t, k) - 40) * 1.7}%"></i></span>`).join('')}</span></span></span>
       <strong>${flagImg(t.id)}${esc(t.name)}</strong><span class="form">フォーメーション ${esc(t.formation)}</span></button>`;
-  };
+}
+function setup() {
+  const side = (id: 'home' | 'away', who: string) => sideHtml(id, who, id === 'home' ? homeTeam() : awayTeam(), id === 'away' && clash());
   const f = compFx(), change = f ? '' : input.device === 'touch' ? '（タップで変更）' : '（決定で変更）';
   const cyc = (id: 'home' | 'away') => () => {
     if (f) return;
@@ -157,7 +166,7 @@ function setup() {
     }, setup);
   };
   const leave = f ? () => comp(game.comp!) : pick.pk || pick.mode !== 'play' ? more : title;
-  const h: Record<string, () => void> = { home: cyc('home'), away: cyc('away'), go: () => (pick.pk ? startPk() : safeKickoff()), back: leave, venue, team: () => teamBoard(pick.home, setup), team2: () => teamBoard(pick.away, setup) };
+  const h: Record<string, () => void> = { home: cyc('home'), away: cyc('away'), go: () => (pick.pk ? startPk() : safeKickoff()), back: leave, venue: () => venue(), team: () => teamBoard(pick.home, setup), team2: () => teamBoard(pick.away, setup) };
   const duo = pick.mode === 'duo', c = game.comp && compOf(game.comp);
   const skill = choice(h, 'skill', '強さ', settings.skill, SKILL_NAMES, (v) => { settings.skill = v; saveSettings(); setup(); });
   const tie = choice(h, 'tie', '同点なら', pick.tie, [['draw', '引き分け'], ['extra', '延長とPK戦'], ['pk', 'PK戦']], (v) => { pick.tie = v; setup(); });
@@ -168,14 +177,14 @@ function setup() {
 }
 const SKILL_NAMES: [SkillId, string][] = [['easy', '弱い'], ['normal', '普通'], ['hard', '強い']];
 /** 会場と芝を、実際の3D表示を見ながら選ぶ */
-function venue() {
+function venue(done: () => void = setup) {
   view.wide = 1;
-  const v = VENUES[pick.venue], back = () => { view.wide = 0; setup(); };
+  const v = VENUES[pick.venue], back = () => { view.wide = 0; done(); };
   const h: Record<string, () => void> = { back };
-  const redo = () => { view.setVenue(pick.venue, pick.grass); venue(); };
+  const redo = () => { view.setVenue(pick.venue, pick.grass); venue(done); };
   view.setSky(pick.weather, pick.time);
-  for (const [w] of WEATHERS) h[`w${w}`] = () => { pick.weather = w; venue(); };
-  for (const [t] of TIMES) h[`t${t}`] = () => { pick.time = t; venue(); };
+  for (const [w] of WEATHERS) h[`w${w}`] = () => { pick.weather = w; venue(done); };
+  for (const [t] of TIMES) h[`t${t}`] = () => { pick.time = t; venue(done); };
   VENUES.forEach((q, i) => { h[`v${i}`] = () => { pick.venue = i; pick.grass = q.grass; redo(); }; });
   GRASSES.forEach((q) => { h[`g${q.id}`] = () => { pick.grass = q.id; redo(); }; });
   ui.show(`<section class="screen venue"><div><h2>${esc(v.name)}</h2><span>${esc(v.note)}</span></div><div class="venue-pick">
@@ -229,7 +238,7 @@ function begin(m: Match) {
 }
 function pkEnd() {
   const s = pk!, g = s.results.map((l) => l.filter(Boolean).length) as [number, number];
-  ending = s.winner === 0 ? 'win' : 'lose';
+  ending = s.winner === side() ? 'win' : 'lose';
   if (before) { finish(before, g); return; }
   ui.show(`<section class="screen over"><h2>${s.winner === 0 ? '勝利！' : '敗戦'}</h2><div class="panel"><div class="score"><span>${flagImg(ALL[pick.home].id)}${esc(ALL[pick.home].name)}</span><b>${g[0]} - ${g[1]}</b><span>${flagImg(ALL[pick.away].id)}${esc(ALL[pick.away].name)}</span></div>
     <div class="score pkr"><span>${marks(s.results[0])}</span><span></span><span>${marks(s.results[1])}</span></div></div><div class="row"><button class="btn" data-nav="title"><span>タイトルへ</span></button><button class="btn" data-nav="setup"><span>設定を変える</span></button><button class="btn primary" data-nav="again"><span>もう一度</span></button></div></section>`,
@@ -255,6 +264,7 @@ function drillEnd() {
 }
 function pause() {
   if (view.show) { skipShow(true); return; }
+  if (net) { if (!ui.open && !net.over && !net.waiting && !net.paused && !net.intro) net.ls.command({ k: 'busy', v: true }); return; }
   if (live && !ui.open && (pk || drill)) {
     paused = true;
     ui.show(`<section class="screen over"><h2>一時停止</h2><div class="menu"><button class="btn primary" data-nav="go"><span>もどる</span></button>${drill ? '<button class="btn" data-nav="list"><span>練習を選ぶ</span></button>' : ''}${before ? '<button class="btn" data-nav="keep"><span>中断して保存</span></button>' : ''}<button class="btn" data-nav="config"><span>設定</span></button><button class="btn" data-nav="quit"><span>タイトルへ</span></button></div></section>`,
@@ -272,11 +282,12 @@ function pause() {
 const subBtns = () => (game.mode === 'solo' ? '' : game.mode === 'duo' ? '<button class="btn" data-nav="subs"><span>1P 交代と戦術</span></button><button class="btn" data-nav="subs2"><span>2P 交代と戦術</span></button>' : '<button class="btn" data-nav="subs"><span>交代と戦術</span></button>');
 function quitAsk() {
   if (chal) { const id = chal.id; demo(); challenges(id); return; }
+  if (net) { ask('試合をやめますか？', '相手との対戦が終わります。', '試合をやめる', title, () => { ui.clear(); shown = false; }); return; }
   ask('試合をやめますか？', game.comp ? 'この試合の途中経過は消えます。大会の画面から、最初からやり直せます。' : 'この試合の結果は残りません。', '試合をやめる', () => { save.mid = null; commit(); const k = game.comp; title(); if (k) comp(k); }, () => { ui.clear(); pause(); });
 }
 /** いまの試合を保存する。続きはタイトルから */
 function keepMid(): boolean {
-  if (!live || drill || chal || (pk ? !before || pk.winner >= 0 : match.phase === 'fulltime')) return false;
+  if (!live || drill || chal || net || (pk ? !before || pk.winner >= 0 : match.phase === 'fulltime')) return false;
   const [a, b] = match.teams, m = before ?? match, g = m.teams.map((t) => t.stats.goals);
   save.mid = { kind: pk ? 'pk' : 'match', data: pk ? freezePk(pk) : freeze(match), ...(before && { base: freeze(before) }), venue: pick.venue, grass: pick.grass, time: pick.time, ...game, label: `${a.data.name} ${g[0]}-${g[1]} ${b.data.name}` };
   return commit();
@@ -299,9 +310,11 @@ const pause2 = () => { ui.clear(); pause(); };
 function resume() { paused = false; ui.clear(); }
 
 /** 編成画面。model は開くたびに今の状態から作り直す */
+let reboard: (() => void) | null = null;
 function board(model: () => BoardModel, back: () => void, st: BoardState = { tab: 'men', sel: -1, look: -1 }, open = true) {
   const h: Record<string, () => void> = { back }, m = model();
   const html = boardHtml(m, st, h, () => board(model, back, st, false));
+  reboard = () => board(model, back, st, false);
   ui.show(html, h, st.sel >= 0 || st.look >= 0 ? () => { st.sel = st.look = -1; board(model, back, st, false); } : back, open ? 'back' : undefined);
 }
 const boardColor = (t: TeamData) => (lum(t.kit.shirt) > 0.62 ? t.kit.shorts : t.kit.shirt);
@@ -325,11 +338,11 @@ function subs(back: () => void, k: TeamId = 0) {
   board(() => {
     const t = match.teams[k], at = t.slots.map((_, i) => match.p.find((p) => p.team === k && p.slot === i && !p.off) ?? null);
     return {
-      title: game.mode === 'duo' ? `${k + 1}P 交代と戦術` : '交代と戦術', color: boardColor(t.data), formation: t.formation, slots: t.slots, bench: t.bench, tactics: t.tactics, left: MAX_SUBS - t.subs - t.pending.length,
+      title: game.mode === 'duo' && !net ? `${k + 1}P 交代と戦術` : '交代と戦術', color: boardColor(t.data), formation: t.formation, slots: t.slots, bench: t.bench, tactics: t.tactics, left: MAX_SUBS - t.subs - t.pending.length,
       on: at.map((p) => p && { info: p.info, stamina: p.stamina, next: t.bench.find((q) => q.no === t.pending.find((s) => s.out === p.id)?.in) }),
-      swap: (a, b) => { if (at[a] && at[b]) match.swapSlots(at[a], at[b]); },
-      sub: (s, no) => { t.pending.push({ out: at[s]!.id, in: no }); }, cancel: (s) => { t.pending = t.pending.filter((q) => q.out !== at[s]!.id); },
-      setFormation: (f) => match.setFormation(k, f), setTactics: (x) => { Object.assign(t.tactics, x); },
+      ...(net ? netBoard(at) : { swap: (a: number, b: number) => { if (at[a] && at[b]) match.swapSlots(at[a], at[b]); },
+      sub: (s: number, no: number) => { t.pending.push({ out: at[s]!.id, in: no }); }, cancel: (s: number) => { t.pending = t.pending.filter((q) => q.out !== at[s]!.id); },
+      setFormation: (f: string) => match.setFormation(k, f), setTactics: (x: Partial<Tactics>) => { Object.assign(t.tactics, x); } }),
     };
   }, back);
 }
@@ -342,6 +355,7 @@ function statsHtml(slim = false) {
     <div class="stats">${row('ボール支配率', pa, 100 - pa, '%')}${row('シュート', a.shots, b.shots)}${row('枠内シュート', a.onTarget, b.onTarget)}${row('パス成功率', rate(a), rate(b), '%')}${row('コーナーキック', a.corners, b.corners)}${row('ファウル', a.fouls, b.fouls)}${row('オフサイド', a.offsides, b.offsides)}${row('警告', a.yellow, b.yellow)}${row('退場', a.red, b.red)}</div></div>`;
 }
 function halftime() {
+  if (net) { netWait(); return; }
   keepMid();
   const [n, go, say] = match.half === 1 ? ['ハーフタイム', '後半を始める', '後半キックオフ'] : match.half === 2 ? ['90分で決着つかず', '延長戦を始める', '延長前半'] : ['延長前半終了', '延長後半を始める', '延長後半'];
   ui.show(`<section class="screen over"><h2>${n}</h2>${statsHtml()}<div class="row"><button class="btn" data-nav="keep"><span>中断して保存</span></button>${subBtns()}<button class="btn primary" data-nav="go"><span>${go}</span></button></div></section>`,
@@ -350,17 +364,18 @@ function halftime() {
 function fulltime() {
   const [a, b] = match.teams.map((t) => t.stats.goals);
   if (chal) { chalEnd(chal.ok([a, b], match)); return; }
+  if (net?.waiting) { netWait(); return; }
   if (a === b && game.tie !== 'draw') {
     ending = 'result';
     ui.show(`<section class="screen over"><h2>決着はPK戦へ</h2>${statsHtml()}<div class="row"><button class="btn primary" data-nav="go"><span>PK戦を始める</span></button></div></section>`, { go: tiePk }, null, 'go');
     return;
   }
-  ending = a > b ? 'win' : a < b ? 'lose' : 'result';
+  ending = a === b ? 'result' : a > b === (side() === 0) ? 'win' : 'lose';
   finish(match);
 }
 /** 試合の決着。記録と大会に結果を入れて保存し、結果画面を出す */
 function finish(m: Match, pks?: [number, number]) {
-  match = m; before = null; save.mid = null;
+  match = m; before = null; pk = null; if (!net) save.mid = null;
   const g = m.teams.map((t) => t.stats.goals) as [number, number], id = m.teams.map((t) => t.data.id);
   const goals: Goal[] = m.goals.map((q) => ({ team: id[q.team], no: q.no, name: q.name, own: q.own, assist: q.assist }));
   const f = compFx(), c = game.comp && compOf(game.comp), won = pks && g[0] === g[1] ? pks : g, best = mvp(m), notes: string[] = [];
@@ -368,14 +383,14 @@ function finish(m: Match, pks?: [number, number]) {
   if (game.mode === 'solo') {
     const no = m.opts.solo!, s = m.ps[`0:${no}`] ?? { g: 0, a: 0 };
     notes.unshift(gainText(afterGame(save.career!, rating(m, 0, no), s, won[0] > won[1])));
-  } else if (game.mode !== 'duo') { addRecord(id[0], id[1], g, pks, goals); notes.push(`育成ポイント +${earn(teamOf(id[0]), won, c ? c.skill : settings.skill)}`); }
+  } else if (game.mode !== 'duo' && !net) { addRecord(id[0], id[1], g, pks, goals); notes.push(`育成ポイント +${earn(teamOf(id[0]), won, c ? c.skill : settings.skill)}`); }
   const  turn = (v: [number, number]): [number, number] => (f!.h === id[0] ? v : [v[1], v[0]]);
   if (f && c && !f.r) { record(c, f, { g: turn(g), ...(m.half > 2 && { extra: true }), ...(pks && { pk: turn(pks) }) }, goals); step(c); }
-  commit();
+  if (!net) commit();
   const duo = game.mode === 'duo';
   const k = game.comp, b = (i: string, n: string, p = '') => `<button class="btn ${p}" data-nav="${i}"><span>${n}</span></button>`;
-  const show = () => ui.show(`<section class="screen over"><h2>${ending === 'result' ? '引き分け' : duo ? `${ending === 'win' ? 1 : 2}Pの勝利！` : ending === 'win' ? '勝利！' : '敗戦'}${pks ? `　PK ${pks[0]}-${pks[1]}` : ''}</h2>${statsHtml(true)}<p class="notes">${notes.map((n) => `<span>${n}</span>`).join('　')}</p><div class="row">${lights()}${k ? b('comp', '大会へもどる', 'primary') : b('title', 'タイトルへ') + b('setup', 'チームを選び直す') + b('again', 'もう一度対戦', 'primary')}</div></section>`,
-    { title, comp: () => { title(); comp(k!); }, setup: () => { demo(); setup(); }, again: kickoff, lights: () => highlights(show) }, null, k ? 'comp' : 'again');
+  const show = () => ui.show(`<section class="screen over"><h2>${ending === 'result' ? '引き分け' : duo ? `${ending === 'win' ? 1 : 2}Pの勝利！` : ending === 'win' ? '勝利！' : '敗戦'}${pks ? `　PK ${pks[0]}-${pks[1]}` : ''}</h2>${statsHtml(true)}<p class="notes">${notes.map((n) => `<span>${n}</span>`).join('　')}</p><div class="row">${lights()}${net ? b('title', 'タイトルへ') + b('room', '部屋にもどる', 'primary') : k ? b('comp', '大会へもどる', 'primary') : b('title', 'タイトルへ') + b('setup', 'チームを選び直す') + b('again', 'もう一度対戦', 'primary')}</div></section>`,
+    { title, room: () => { demo(); online.back(); }, comp: () => { title(); comp(k!); }, setup: () => { demo(); setup(); }, again: kickoff, lights: () => highlights(show) }, null, net ? 'room' : k ? 'comp' : 'again');
   show();
 }
 const gainText = (g: Gain) => `<b>あなたの採点 ${g.v.toFixed(1)}</b>　成長 +${g.pts}pt${g.call ? `　代表の評価 ${g.call > 0 ? '+' : ''}${g.call}` : ''}`;
@@ -598,6 +613,98 @@ const lights = () => (rec.clips.length ? '<button class="btn" data-nav="lights">
 function highlights(back: () => void) { ui.clear(); wipe(() => play([...rec.clips], back, 4)); }
 document.getElementById('app')!.addEventListener('pointerdown', (e) => { if (view.show && !ui.open) { e.preventDefault(); skipShow(); } }, true);
 
+// ───────── オンライン対戦 ─────────
+const netEl = document.getElementById('net')!;
+let shown = false, waitWas = false, stall = 0, idle = 0, pace = 1 / 60;
+const online = new Online({
+  ui, title, ask, choice, start: startNet, lost: netLost,
+  pickTeam: (now, ok, back) => pickTeam('あなたのチーム', now, YOMI, ok, back),
+  side: (id, who, t, away, fixed) => sideHtml(id, who, t!, away, fixed),
+  board: (i, back) => teamBoard(i, back),
+  venue: (o, back) => { Object.assign(pick, { venue: o.venue, grass: o.grass, weather: o.weather, time: o.time }); view.setVenue(pick.venue, pick.grass); venue(() => { Object.assign(o, { venue: pick.venue, grass: pick.grass, weather: pick.weather, time: pick.time }); back(); }); },
+});
+function startNet(s: NetStart) {
+  const l = online.link!, o = s.opts;
+  before = null; drill = null; chal = null; pk = null; view.mark = null; rec.reset(); acc = 0; shown = waitWas = false; stall = 0;
+  Object.assign(pick, { venue: o.venue, grass: o.grass, weather: o.weather, time: o.time });
+  game = { ...plain(), mode: 'net', tie: o.tie };
+  net = new NetGame(l.host ? 0 : 1, s.n, { teams: s.teams, halfMinutes: o.half, humans: [true, true], seed: s.seed, special: o.special, weather: o.weather, useAway: s.useAway }, o.tie, 100);
+  const g = net;
+  net.ls.heard = performance.now(); hud.me = net.ls.me;
+  net.sendSnap = (f, x) => { l.send({ k: 'snap', n: s.n, f, s: x }); };
+  online.onSnap = (n, f, x) => { if (n === s.n) g.gotSnap(f, x); };
+  l.onBin = (u) => g.ls.recv(u, performance.now());
+  net.onSwap = (why) => {
+    match = g.match; pk = g.pk; before = g.before;
+    if (why === 'sync') { view.swap(match); return; }
+    ui.clear(); view.setMatch(match, pick.venue, pick.grass, pick.time); hud.build(match); quality.settle(); hold = true;
+    hud.say('PK戦', `先に蹴るのは${match.teams[pk!.team].data.name}`, '', 1.8);
+  };
+  // 作戦の変更は少し遅れて反映されるので、その時に画面を描き直す
+  net.onCmd = (by) => { if (by === g.ls.me && document.querySelector('.board')) reboard?.(); else if (document.querySelector('.npause')) netPause(); else if (document.querySelector('.nwait')) netWait(); };
+  begin(net.match); view.wide = 1;
+  hud.say(VENUES[pick.venue].name, `${s.teams[0].name}　対　${s.teams[1].name}`, '', 2.2, [s.teams[0].id, s.teams[1].id]);
+}
+function endNet() {
+  if (net && online.link) for (let i = 0; i < 3; i++) online.link.sendBin(net.ls.packet(performance.now())); // 最後の操作が相手へ届くように
+  net = null; hud.me = -1; netEl.hidden = true; if (online.link) online.link.onBin = () => {};
+}
+function netLost(why: string) {
+  if (!net || net.over) return; // 結果が出た後なら、結果画面はそのまま見られる
+  demo(); online.leave();
+  ui.show(`<section class="screen over"><h2>対戦が終わりました</h2><p>${esc(why)}</p><div class="row"><button class="btn" data-nav="title"><span>タイトルへ</span></button><button class="btn primary" data-nav="net"><span>オンライン対戦へ</span></button></div></section>`, { title, net: () => online.menu() }, title, 'net');
+}
+const netSend = () => online.link?.sendBin(net!.ls.packet(performance.now()));
+/** 作戦や交代を、相手の端末と同じコマで反映されるように送る */
+const netBoard = (at: (Match['p'][number] | null)[]) => {
+  const cmd = (c: { k: string } & Record<string, unknown>) => net?.ls.command(c);
+  return { swap: (a: number, b: number) => { if (at[a] && at[b]) cmd({ k: 'swap', a: at[a].id, b: at[b].id }); }, sub: (s: number, no: number) => { if (at[s]) cmd({ k: 'sub', out: at[s].id, in: no }); }, cancel: (s: number) => { if (at[s]) cmd({ k: 'unsub', out: at[s].id }); }, setFormation: (f: string) => cmd({ k: 'form', f }), setTactics: (x: object) => cmd({ k: 'tac', x }) };
+};
+function netPause() {
+  const me = side(), mine = net!.busy[me], h: Record<string, () => void> = {
+    go: () => net?.ls.command({ k: 'busy', v: false }), config: () => config(netPause), quit: quitAsk,
+    subs: () => { if (!net?.busy[me]) net?.ls.command({ k: 'busy', v: true }); subs(netPause, me); },
+  };
+  ui.show(`<section class="screen over npause"><h2>${mine ? '一時停止' : '相手が一時停止中'}</h2><p class="notes">${online.status}（往復 約${Math.round(net!.ls.rtt)}ミリ秒）　止めておけるのは1分までです</p><div class="menu">${mine ? '<button class="btn primary" data-nav="go"><span>試合にもどる</span></button>' : ''}<button class="btn" data-nav="subs"><span>交代と戦術</span></button><button class="btn" data-nav="config"><span>設定</span></button><button class="btn" data-nav="quit"><span>試合をやめる</span></button></div></section>`, h, mine ? h.go : null, mine ? 'go' : 'subs');
+}
+/** ハーフタイムとPK戦の前。両方が押すと進む */
+function netWait() {
+  if (!net?.waiting) return;
+  const me = side(), done = net.ready[me], half = match.phase === 'halftime', n = !half ? '決着はPK戦へ' : match.half === 1 ? 'ハーフタイム' : match.half === 2 ? '90分で決着つかず' : '延長前半終了';
+  ui.show(`<section class="screen over nwait"><h2>${n}</h2>${statsHtml()}<div class="row">${half ? '<button class="btn" data-nav="subs"><span>交代と戦術</span></button>' : ''}<button class="btn primary" data-nav="go" ${done ? 'disabled' : ''}><span>${done ? '相手を待っています…' : half ? '次を始める' : 'PK戦を始める'}</span></button></div></section>`, { go: () => net?.ls.command({ k: 'ready' }), subs: () => subs(netWait, me) }, null, done ? undefined : 'go');
+}
+/** オンライン対戦の1画面分。両方の操作がそろったコマだけを進める */
+function netFrame(dt: number, now: number) {
+  const g = net!, l = online.link;
+  slow = 0;
+  acc = Math.min(0.25, acc + dt * g.ls.rate());
+  const read = () => (ui.open || g.paused ? emptyPad() : readPad());
+  let moved = false;
+  while (acc >= DT) {
+    g.ls.sample(read);
+    if (!g.canStep()) { acc = Math.min(acc, DT); break; }
+    acc -= DT;
+    const was = match.phase, m = match, before0 = g.intro;
+    g.step(); stall = now;
+    if (before0 && !g.intro) { hold = true; hud.say('キックオフ', '', '', 0.9); announceStart(match); sound.play('whistleLong', 0.4); }
+    if (g.moved) { moved = true; if (match === m) stepped(was); match.events.length = 0; }
+  }
+  if (!moved && now - stall > 100) g.moved = false;
+  view.wide = Math.min(1, g.intro / 1.3);
+  // 画面の書き換えが遅い端末では、その分も先送りに含める
+  pace += (dt - pace) * 0.05;
+  g.ls.tune(Math.max(l?.direct ? DIRECT_GAP : RELAY_GAP, pace * 1000), dt); netSend();
+  if (g.paused !== shown) { shown = g.paused; if (shown) netPause(); else { editing = false; ui.clear(); hold = true; } }
+  if (g.waiting !== waitWas) { waitWas = g.waiting; if (!waitWas && !pk) { ui.clear(); hud.say(['', '', '後半キックオフ', '延長前半', '延長後半'][match.half], '', '', 1.2); } }
+  // 区切りの瞬間にそろえ直しが入ると、合図の画面が出ないことがあるので、少し待って出す
+  idle = (g.waiting || (g.over && !pk)) && !ui.open && !view.show && !cue ? idle + dt : 0;
+  if (idle > 2) { idle = 0; if (g.waiting) netWait(); else fulltime(); }
+  const quiet = now - g.ls.heard;
+  netEl.hidden = g.over || quiet < 800;
+  if (!netEl.hidden) { const t = `相手の通信を待っています… ${Math.max(0, Math.ceil((60000 - quiet) / 1000))}`; if (netEl.textContent !== t) netEl.textContent = t; }
+  if (quiet > 60000 && !g.over) netLost('相手との接続が切れました。');
+}
+
 // ───────── 監督モードの操作 ─────────
 const coachEl = document.getElementById('coach')!;
 let speed = 1, wasPad = { pass: false, dash: false, side: 0 };
@@ -631,7 +738,7 @@ input.onUi = (a) => {
   } else if (a === 'pause') pause();
 };
 input.onLost = () => { if (live && !ui.open && !view.show) pause(); };
-document.addEventListener('visibilitychange', () => { if (document.hidden) { input.onLost(); keepMid(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { input.onLost(); if (net) { net.ls.sample(emptyPad); netSend(); } keepMid(); } });
 addEventListener('pagehide', () => { keepMid(); });
 const fit = () => { layoutStage(); view.resize(stage.w, stage.h); };
 addEventListener('resize', fit);
@@ -654,7 +761,20 @@ function scenes() {
   if (shownGoal || match.phaseT < 2.2) return;
   shownGoal = 1;
   const c = rec.cut(match, match.phaseT, true, goalNote.title, goalNote.note);
-  if (settings.replay) wipe(() => play([c], () => { match.phaseT = 3.84; }));
+  if (settings.replay && !net) wipe(() => play([c], () => { match.phaseT = 3.84; }));
+}
+/** 1ステップ進めた後の、音・表示・録画と、前後半の区切り */
+function stepped(was: Match['phase']) {
+  for (const e of match.events) {
+    hud.event(e, match); sound.event(e, match);
+    if (pk || drill) continue;
+    if (e.type === 'super') { slow = 0.75; chance = { t: 2.6, title: SUPERS[e.move - 1], note: `${e.name}　${match.teams[e.team].data.name}` }; }
+    if (e.type === 'post') chance = { t: 1.2, title: '惜しい！', note: `${Math.floor(match.clock / 60) + 1}分　ゴールの枠に当たったシュート` };
+    if (e.type === 'goal') { chance = null; goalNote = { title: `${match.teams[0].data.code} ${match.teams[0].stats.goals} - ${match.teams[1].stats.goals} ${match.teams[1].data.code}`, note: `${Math.floor(match.clock / 60) + 1}分　${e.name}${e.own ? '（オウンゴール）' : ''}` }; }
+  }
+  if (!pk && !drill) scenes();
+  if (match.phase !== was && match.phase === 'halftime') { setTimeout(() => { if (match.phase === 'halftime') halftime(); }, 1100); hud.say(match.half === 1 ? '前半終了' : match.half === 2 ? '延長戦へ' : '延長前半終了', '', '', 1.1); }
+  if (match.phase !== was && match.phase === 'fulltime') { setTimeout(() => { if (match.phase === 'fulltime') fulltime(); }, 1400); hud.say('試合終了', '', '', 1.4); }
 }
 function readPad() {
   const p = input.read();
@@ -670,7 +790,8 @@ function frame(now: number) {
   input.poll(dt);
   if (ui.open) hold = true;
   if (cue && (cue.t -= dt) <= 0) { const f = cue.f; cue = null; f(); }
-  const run = !paused && (!live || !ui.open) && !view.show;
+  const run = !net && !paused && (!live || !ui.open) && !view.show;
+  if (net) netFrame(dt, now);
   if (view.show) {
     const p = readPad();
     if (p.pass || p.shoot || p.through || p.long) { hold = true; skipShow(); }
@@ -693,18 +814,8 @@ function frame(now: number) {
       else if (!live || game.mode === 'coach') match.step([null, null]);
       else if (game.mode === 'duo') match.step(readPads());
       else match.step([readPad(), null]);
-      if (live) {
-        for (const e of match.events) {
-          hud.event(e, match); sound.event(e, match);
-          if (pk || drill) continue;
-          if (e.type === 'super') { slow = 0.75; chance = { t: 2.6, title: SUPERS[e.move - 1], note: `${e.name}　${match.teams[e.team].data.name}` }; }
-          if (e.type === 'post') chance = { t: 1.2, title: '惜しい！', note: `${Math.floor(match.clock / 60) + 1}分　ゴールの枠に当たったシュート` };
-          if (e.type === 'goal') { chance = null; goalNote = { title: `${match.teams[0].data.code} ${match.teams[0].stats.goals} - ${match.teams[1].stats.goals} ${match.teams[1].data.code}`, note: `${Math.floor(match.clock / 60) + 1}分　${e.name}${e.own ? '（オウンゴール）' : ''}` }; }
-        }
-        if (!pk && !drill) scenes();
-        if (match.phase !== was && match.phase === 'halftime') { setTimeout(() => { if (match.phase === 'halftime') halftime(); }, 1100); hud.say(match.half === 1 ? '前半終了' : match.half === 2 ? '延長戦へ' : '延長前半終了', '', '', 1.1); }
-        if (match.phase !== was && match.phase === 'fulltime') { setTimeout(() => { if (match.phase === 'fulltime') fulltime(); }, 1400); hud.say('試合終了', '', '', 1.4); }
-      } else if (match.phase === 'halftime') match.nextHalf();
+      if (live) stepped(was);
+      else if (match.phase === 'halftime') match.nextHalf();
       else if (match.phase === 'fulltime') { demo(); break; }
       match.events.length = 0;
     }
@@ -712,7 +823,7 @@ function frame(now: number) {
   }
   if (pk && live && !ui.open) {
     const n = Math.max(5, pk.results[0].length, pk.results[1].length), row = (t: 0 | 1) => `<div class="${pk!.team === t ? 'now' : ''}">${flagImg(match.teams[t].data.id)}<b>${esc(match.teams[t].data.code)}</b><span class="pkm">${marks(pk!.results[t].slice(-5), n > 5 ? 0 : 5)}</span></div>`;
-    hud.panel(`${row(0)}${row(1)}<p>${pk.team === 0 ? '上下に倒して狙い、シュートを長押しして離す' : '蹴られる瞬間に、上か下へ倒して飛ぶ'}</p>`);
+    hud.panel(`${row(0)}${row(1)}<p>${pk.team === side() ? '上下に倒して狙い、シュートを長押しして離す' : '蹴られる瞬間に、上か下へ倒して飛ぶ'}</p>`);
     if (pk.winner >= 0) pkEnd();
   }
   if (drill && live && !ui.open) {
@@ -729,23 +840,28 @@ function frame(now: number) {
   else if (ui.open && match.phase === 'halftime') sound.song('half', 0.8);
   else if (intro > 0) sound.song('ready', 0.8);
   else sound.song('match', ui.open ? 0.3 : 0.55);
-  sound.scene(live && !drill && !paused ? match : null, 1, dt);
-  touch.power = live && !pk && !drill && match.teams[0].human && match.canSuper(match.p[match.ctrl[0].cur]) && match.owner()?.id === match.ctrl[0].cur;
+  sound.scene(live && !drill && !paused && !net?.paused ? match : null, 1, dt);
+  const mine = match.ctrl[side()].cur;
+  touch.power = live && !pk && !drill && match.teams[side()].human && match.canSuper(match.p[mine]) && match.owner()?.id === mine;
   const own = match.owner();
   touch.call = live && match.solo[0] >= 0 && !!own && own.team === 0 && own.id !== match.solo[0];
   coachEl.classList.toggle('off', ui.open || !!view.show);
-  touch.update(live && !ui.open && !view.show && game.mode !== 'coach' && input.device === 'touch', live && (pk ? pk.team === 0 : match.attacking(0)), editing);
+  touch.update(live && !ui.open && !view.show && game.mode !== 'coach' && input.device === 'touch', live && (pk ? pk.team === side() : match.attacking(side())), editing);
   touch.el.classList.toggle('nohint', !!pk);
-  drawDt += run ? dt * (slow > 0 ? 0.45 : 1) : 0;
-  if (quality.shouldDraw(now)) { view.render(run ? acc / DT : 1, drawDt); drawDt = 0; }
-  if (live && !view.show) hud.update(match, view, input, run ? dt : 0);
+  drawDt += net ? (net.moved || net.intro ? dt : 0) : run ? dt * (slow > 0 ? 0.45 : 1) : 0;
+  if (quality.shouldDraw(now)) { view.render(run || net?.moved ? Math.min(1, acc / DT) : 1, drawDt); drawDt = 0; }
+  if (live && !view.show) hud.update(match, view, input, run || net ? dt : 0);
 }
 fit();
 title();
+addEventListener('keydown', (e) => online.key(e.key));
 requestAnimationFrame(frame);
+// 招待のリンクから開いたとき
+const invite = new URLSearchParams(location.search).get('room');
+if (invite) { history.replaceState(null, '', location.pathname); if (/^\d{6}$/.test(invite)) online.join(invite); }
 
 declare const __SW__: boolean;
 if (__SW__ && import.meta.env.PROD && 'serviceWorker' in navigator) addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => { /* 保存なしでも遊べる */ }); });
 
 // 自動テストから状態を見るための口
-Object.assign(window, { __eo: { sound, get save() { return save; }, get game() { return game; }, get match() { return match; }, view, input, touch, settings, quality, get pk() { return pk; }, get drill() { return drill; } } });
+Object.assign(window, { __eo: { sound, get save() { return save; }, get game() { return game; }, get match() { return match; }, get net() { return net; }, get online() { return online; }, view, input, touch, settings, quality, get pk() { return pk; }, get drill() { return drill; } } });

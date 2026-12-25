@@ -1,3 +1,4 @@
+import { sq } from './dmath.ts';
 import type { Pos } from './types.ts';
 /** d: 0=最終ライン 1=最前線, w: -1〜1 攻める向きに対して 左(-)右(+) */
 export interface Slot { pos: Pos; d: number; w: number; label: string }
@@ -35,7 +36,7 @@ export const fitness = (pos: Pos, slot: Pos) => (pos === slot ? 1 : pos === 'GK'
 
 /** 陣形を変えたとき、いまの位置と本来のポジションに近い枠へ選手を割り振る。戻り値[i] は i 番目の選手の新しい枠 */
 export function reassign(from: Slot[], to: Slot[], pos: Pos[]): number[] {
-  const cost = (i: number, j: number) => (from[i].d - to[j].d) ** 2 * 3 + (from[i].w - to[j].w) ** 2 + (1 - fitness(pos[i], to[j].pos)) * 9;
+  const cost = (i: number, j: number) => sq(from[i].d - to[j].d) * 3 + sq(from[i].w - to[j].w) + (1 - fitness(pos[i], to[j].pos)) * 9;
   const r = from.map((_, i) => i);
   for (let again = true; again;) {
     again = false;

@@ -7,6 +7,7 @@
   "away": {"shirt":"#1d58b8","shorts":"#ffffff","socks":"#1d58b8","accent":"#f6cf2c","num":"#ffffff"},
   "gk": {"shirt":"#7d8794","shorts":"#2b3038","socks":"#7d8794","accent":"#ffffff","num":"#ffffff"},
   "lineup": [1,6,3,4,2,5,8,10,11,9,7],
+  "tactics": {"mind":1,"line":0,"press":0,"style":"center"},
   "players": [
     {"no":1,"name":"セルジアン","pos":"GK","spd":63,"sht":32,"pas":74,"def":85,"sta":75,"skin":2,"hair":0},
     {"no":12,"name":"パウレッタ","pos":"GK","spd":60,"sht":30,"pas":68,"def":78,"sta":73,"skin":3,"hair":0},

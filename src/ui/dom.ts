@@ -7,6 +7,8 @@ export class Nav {
   root: HTMLElement;
   private cur: HTMLElement | null = null;
   onBack: (() => void) | null = null;
+  /** 選択が動いた・決定したとき（効果音用） */
+  onAct: (k: 'tick' | 'ok') => void = () => {};
   constructor(root: HTMLElement) {
     this.root = root;
     root.addEventListener('pointerover', (e) => {
@@ -22,7 +24,7 @@ export class Nav {
     this.root.innerHTML = html;
     this.root.querySelectorAll('.list').forEach((l, i) => { l.scrollTop = scroll[i] ?? 0; });
     this.onBack = back;
-    for (const el of this.items()) el.onclick = () => handlers[el.dataset.nav!]?.();
+    for (const el of this.items()) el.onclick = () => { this.onAct('ok'); handlers[el.dataset.nav!]?.(); };
     this.cur = null;
     const it = this.items();
     const f = it.find((e) => e.dataset.nav === keep) ?? it[0];
@@ -53,7 +55,7 @@ export class Nav {
       const s = main + off * 3 + Math.abs(dx ? cy : cx) * 0.2;
       if (s < bs) (bs = s), (best = e);
     }
-    if (best) this.focus(best);
+    if (best) { this.focus(best); this.onAct('tick'); }
   }
   ok() { this.cur?.click(); }
 }

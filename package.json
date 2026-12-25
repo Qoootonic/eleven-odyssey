@@ -11,6 +11,7 @@
     "stats": "node scripts/stats.ts"
   },
   "dependencies": {
+    "spessasynth_core": "^4.4.16",
     "three": "^0.188.0"
   },
   "devDependencies": {

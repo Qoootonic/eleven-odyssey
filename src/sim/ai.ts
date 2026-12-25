@@ -7,16 +7,16 @@ import { angDiff, clamp, hyp, lerp } from './util.ts';
 export function anchor(m: Match, p: Player): { x: number; z: number } {
   const t = p.team, d = m.dir[t], s = m.slotOf(p), b = m.ball;
   if (m.isGK(p)) return { x: -d * (HL - 1.2), z: 0 };
-  const bx = b.x * d, att = m.poss === t;
+  const bx = b.x * d, att = m.poss === t, tc = m.teams[t].tactics, quick = tc.style === 'counter';
   const line = m.offsideLine(t);
   let lo: number, hi: number, w: number, zs: number;
   if (att) {
-    lo = clamp(bx * 0.72 - 15, -38, 6);
-    hi = clamp(Math.max(bx + 14, lo + 34), -8, Math.min(47, line - 0.6));
-    w = 29; zs = 0.18;
+    lo = clamp(bx * 0.72 - 15 + tc.line * 3 + tc.mind * 4, -38, 6 + tc.mind * 4);
+    hi = clamp(Math.max(bx + 14, lo + 34) + tc.mind * 1.5 + (quick && m.possT < 7 ? 9 : 0), -8, Math.min(47, line - 0.6));
+    w = tc.style === 'side' ? 30.5 : tc.style === 'center' ? 25 : 29; zs = 0.18;
   } else {
-    lo = clamp(bx * 0.78 - 13, -41, 0);
-    hi = Math.min(lo + 33, bx + 16);
+    lo = clamp(bx * 0.78 - 13 + tc.line * 5 + tc.mind * 2.5 - (quick ? 2 : 0), -41, 4 * Math.max(0, tc.line));
+    hi = Math.min(lo + 33 + tc.mind * 1.5 + (quick ? 3 : 0), bx + 16 + tc.mind * 1.5);
     w = 24; zs = 0.36;
   }
   const x = lerp(lo, Math.max(hi, lo + 12), s.d);
@@ -84,7 +84,10 @@ export function aiTeam(m: Match, t: TeamId) {
     const a = anchor(m, p);
     if (att) offBall(m, p, a, refresh);
     else {
-      if (own && p.id === ts.chaser) { press(m, p, own); continue; }
+      // プレスの強さ：弱いと敵陣では待ち構え、強いと2人目も敵陣から奪いに行く
+      const pz = ts.tactics.press;
+      if (own && p.id === ts.chaser && !(pz < 0 && b.x * d > 18)) { press(m, p, own); continue; }
+      if (own && pz > 0 && p.id === ts.cover && b.x * d > -8 && !m.isGK(own)) { press(m, p, own); continue; }
       if (own && p.id === ts.cover) {
         const gx = -HL * d, D = hyp(gx - b.x, b.z) || 1, k = Math.min(5.5, D * 0.5) / D;
         p.tx = b.x + (gx - b.x) * k + own.vx * 0.3; p.tz = b.z - b.z * k + own.vz * 0.3;
@@ -120,7 +123,7 @@ function press(m: Match, p: Player, o: Player) {
   const lead = clamp(D / 14, 0.05, 0.6);
   let tx = b.x + o.vx * lead, tz = b.z + o.vz * lead;
   // 少しゴール側から入る。強いCPUほど近くまで寄せる
-  const G = hyp(gx - tx, tz) || 1, stand = D < 6 ? lerp(1.9, 0.2, sk.press) : 1.6;
+  const G = hyp(gx - tx, tz) || 1, stand = D < 6 ? lerp(1.9, 0.2, clamp(sk.press + m.teams[p.team].tactics.press * 0.2, 0, 1)) : 1.6;
   tx += ((gx - tx) / G) * stand; tz += (-tz / G) * stand;
   p.tx = tx; p.tz = tz;
   p.sprint = D > 2.4 || hyp(o.vx, o.vz) > 6;
@@ -159,7 +162,7 @@ function offBall(m: Match, p: Player, a: { x: number; z: number }, refresh: bool
     }
     p.run = 0;
   }
-  if (refresh && own && s.d > 0.65 && m.rng.next() < 0.09 && p.x * d < line - 1 && p.x * d > bx - 4 && hyp(p.x - b.x, p.z - b.z) < 38) { p.run = 1.4; return; }
+  if (refresh && own && s.d > 0.65 && m.rng.next() < (m.teams[t].tactics.style === 'counter' && m.possT < 7 ? 0.2 : 0.09) && p.x * d < line - 1 && p.x * d > bx - 4 && hyp(p.x - b.x, p.z - b.z) < 38) { p.run = 1.4; return; }
   // 空いた場所へ少し動いてパスコースを作る
   if (refresh && m.rng.next() < 0.22 && own) {
     let bs = -1e9;
@@ -227,7 +230,7 @@ function carrier(m: Match, p: Player) {
     });
   }
   // パス
-  const v0 = value(m, t, p.x, p.z), line = m.offsideLine(t);
+  const v0 = value(m, t, p.x, p.z), line = m.offsideLine(t), tc = m.teams[t].tactics, quick = tc.style === 'counter' && m.possT < 7;
   for (const q of m.mates(t)) {
     if (q === p) continue;
     const D = hyp(q.x - p.x, q.z - p.z);
@@ -237,23 +240,25 @@ function carrier(m: Match, p: Player) {
     const gain = value(m, t, q.x, q.z) - v0;
     const qgk = m.isGK(q);
     if (qgk && (D > 28 || bx > -8)) continue;
-    const own3 = bx < -18 ? 0.35 : 0;
+    const own3 = bx < -18 ? 0.35 : 0, qs = m.slotOf(q);
+    // 攻め方に合う受け手を少し優先する
+    const like = (tc.style === 'side' && Math.abs(qs.w) > 0.7 && qs.d > 0.05) || (tc.style === 'center' && Math.abs(qs.w) < 0.5 && qs.d > 0.3) ? (tc.style === 'side' ? 0.045 : 0.07) : 0;
     if (D < 34) {
       const s = laneSafety(m, t, b.x, b.z, q.x + q.vx * 0.5, q.z + q.vz * 0.5, 13 + D * 0.32);
-      opt(-0.02 + s * (0.3 + gain * 1.7 + open * 0.2) - (1 - s) * (0.42 + own3) + pr * 0.1 - (qgk ? 0.22 : 0) - (D < 8 ? 0.06 : 0),
+      opt(-0.02 + s * (0.3 + gain * 1.7 + open * 0.2) - (1 - s) * (0.42 + own3) + pr * 0.1 - (qgk ? 0.22 : 0) - (D < 8 ? 0.06 : 0) + like + (quick ? gain * 0.5 : 0),
         () => m.startKick(p, { kind: 'pass', c: 0.4, dx: q.x - p.x, dz: q.z - p.z, t: 0.06, target: q.id }));
     }
     const cross = bx > 27 && Math.abs(p.z) > 11 && q.x * d > 34 && Math.abs(q.z) < 13;
     if ((D > 20 && !qgk) || cross) {
       const s = laneSafety(m, t, b.x, b.z, q.x + q.vx, q.z + q.vz, 0, true);
-      opt((cross ? 0.5 : -0.04) + s * (0.24 + gain * 0.85 + open * 0.24) - (1 - s) * (cross ? 0.16 : 0.34) + (gk ? 0.05 : 0),
+      opt((cross ? 0.5 : -0.04) + s * (0.24 + gain * 0.85 + open * 0.24) - (1 - s) * (cross ? 0.16 : 0.34) + (gk ? 0.05 : 0) + like + (quick && !cross ? 0.08 : 0),
         () => m.startKick(p, { kind: 'long', c: 0.5, dx: q.x - p.x, dz: q.z - p.z, t: 0.1, target: q.id }));
     }
     // 裏へのスルーパス
     if (!qgk && !gk && q.x * d > bx - 3 && q.x * d > line - 9 && D < 32 && bx > -20) {
       const tx = clamp(q.x * d + 10, -HL, HL - 5) * d, room = m.nearest(o, tx, q.z)[1];
       const s = laneSafety(m, t, b.x, b.z, tx, q.z, 20);
-      const u = 0.05 + s * (0.36 + (value(m, t, tx, q.z) - v0) * 1.15) - (1 - s) * 0.34 + (q.run > 0 ? 0.2 : 0) + Math.min(1, room / 9) * 0.1;
+      const u = 0.05 + s * (0.36 + (value(m, t, tx, q.z) - v0) * 1.15) - (1 - s) * 0.34 + (q.run > 0 ? 0.2 : 0) + Math.min(1, room / 9) * 0.1 + like + (quick ? 0.12 : 0);
       opt(u, () => m.startKick(p, { kind: 'through', c: 0.25, dx: q.x - p.x, dz: q.z - p.z, t: 0.07, target: q.id }));
     }
   }

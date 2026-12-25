@@ -74,7 +74,6 @@ export class Hud {
     const el = this.radar.el;
     el.hidden = settings.radar === 'off' || m.noClock;
     el.classList.toggle('big', settings.radar === 'big');
-    el.classList.toggle('left', input.device === 'touch' && settings.touch === 'pad'); // ボタンの列を避ける
     if (!el.hidden) this.radar.draw(m, dt, this.colors);
     this.live(m, view, input, dt);
   }

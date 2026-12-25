@@ -4,14 +4,18 @@ import { saveSettings, settings } from '../settings.ts';
 import menuUrl from './assets/menu.mid?url';
 import matchUrl from './assets/match.mid?url';
 import resultUrl from './assets/result.mid?url';
+import readyUrl from './assets/ready.mid?url';
+import halfUrl from './assets/half.mid?url';
+import winUrl from './assets/win.mid?url';
+import loseUrl from './assets/lose.mid?url';
 import bankUrl from './assets/odyssey.sf3?url';
 import { announce, hush, unlockVoice } from './voice.ts';
 import { loadBank, storeBank } from './bank.ts';
 import { synth, type Sfx } from './sfx.ts';
 
 declare const __SW__: boolean;
-export type SongId = 'menu' | 'match' | 'result';
-const SONGS: Record<SongId, string> = { menu: menuUrl, match: matchUrl, result: resultUrl };
+export type SongId = 'menu' | 'ready' | 'match' | 'half' | 'win' | 'lose' | 'result';
+const SONGS: Record<SongId, string> = { ready: readyUrl, half: halfUrl, win: winUrl, lose: loseUrl, menu: menuUrl, match: matchUrl, result: resultUrl };
 const RATE = 32000;
 
 /** ファイルを読む。1つのHTMLにまとめた版では data: なので、通信せずに取り出す */
@@ -124,7 +128,7 @@ export class Sound {
   /** 足りない曲を1つずつ裏で用意する。今ほしい曲が先 */
   private async pump() {
     if (this.busy || !this.ctx || settings.vBgm === 0) return;
-    const id = ([this.want, 'match', 'menu', 'result'] as SongId[]).find((s) => !this.songs.has(s) && !this.failed.has(s));
+    const id = ([this.want, 'ready', 'match', 'menu', 'half', 'win', 'lose', 'result'] as SongId[]).find((s) => !this.songs.has(s) && !this.failed.has(s));
     if (!id) { this.say(''); return; }
     this.busy = true;
     const gen = this.gen;

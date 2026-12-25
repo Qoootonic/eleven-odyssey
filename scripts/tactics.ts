@@ -15,7 +15,7 @@ function play(k: number, seed: number): R {
   let n = 0, x = 0, w = 0;
   for (let i = 0; i < 60 * 60 * 14 && m.phase !== 'fulltime'; i++) {
     m.step([null, null]); m.events.length = 0;
-    if (m.phase === 'halftime') m.startSecondHalf();
+    if (m.phase === 'halftime') m.nextHalf();
     if (i % 30 === 0 && m.phase === 'play') { n++; for (const p of m.p) if (!p.team && !m.isGK(p) && !p.off) x += (p.x * m.dir[0]) / 10; if (m.poss === 0) w += Math.abs(m.ball.z); }
   }
   const [a, b] = m.teams.map((t) => t.stats);

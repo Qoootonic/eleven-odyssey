@@ -1,9 +1,11 @@
-/** 旗の絵（3:2）。キーはチームの id。日本以外の2つは架空の旗 */
+/** 国旗（4:3）。flag-icons（MIT）をもとに、細かい絵の旗は画像にして軽くしたもの */
+const FILES = import.meta.glob<string>('./flags/*', { eager: true, query: '?url', import: 'default' });
+const URLS = Object.fromEntries(Object.entries(FILES).map(([p, u]) => [p.replace(/^.*\/|\.\w+$/g, ''), u]));
+/** 架空の2チームの旗 */
 const FLAGS: Record<string, string> = {
-  japan: '<rect width="90" height="60" fill="#fff"/><circle cx="45" cy="30" r="18" fill="#bc002d"/>',
   norden: '<rect width="90" height="60" fill="#c8202f"/><path d="M0 60L45 20L90 60Z" fill="#14213d"/><path d="M0 60L45 20L90 60H78L45 31L12 60Z" fill="#fff"/><path d="M45 5l2.2 4.6 5 .7-3.6 3.5.9 5L45 16.4l-4.5 2.4.9-5-3.6-3.5 5-.7z" fill="#fff"/>',
   solaria: `<rect width="90" height="60" fill="#f6cf2c"/><path d="M${Array.from({ length: 14 }, (_, i) => { const a = Math.PI + (i / 13) * Math.PI, r = i % 2 ? 27 : 19; return `${(45 + Math.cos(a) * r).toFixed(1)} ${(40 + Math.sin(a) * r).toFixed(1)}`; }).join('L')}Z" fill="#e2572b"/><rect y="40" width="90" height="20" fill="#1c6b3c"/>`,
 };
-export const flagUrl = (id: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="360" height="240" viewBox="0 0 90 60">${FLAGS[id] ?? '<rect width="90" height="60" fill="#8892a6"/>'}</svg>`)}`;
+export const flagUrl = (id: string) => URLS[id] ?? `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="360" height="270" viewBox="0 0 90 60" preserveAspectRatio="none">${FLAGS[id] ?? '<rect width="90" height="60" fill="#8892a6"/>'}</svg>`)}`;
 /** 名前の横に置く旗。名前が必ず並ぶので、読み上げでは飛ばす */
 export const flagImg = (id: string) => `<img class="flag" src="${flagUrl(id)}" alt="">`;

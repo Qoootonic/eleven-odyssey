@@ -1,7 +1,7 @@
 {
   "id": "norden",
   "name": "ノルデン",
-  "code": "NOR",
+  "code": "NRD",
   "formation": "4-4-2",
   "kit": {"shirt":"#c8202f","shorts":"#ffffff","socks":"#c8202f","accent":"#ffffff","num":"#ffffff"},
   "away": {"shirt":"#ffffff","shorts":"#14213d","socks":"#ffffff","accent":"#c8202f","num":"#14213d"},

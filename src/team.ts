@@ -9,6 +9,9 @@ let plans: Record<string, Plan> = {};
 try { plans = JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { /* 初期の編成で続行 */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(plans)); } catch { /* 保存なしで続行 */ } };
 
+export const allPlans = () => plans;
+export function setAllPlans(p: Record<string, Plan>) { plans = p; save(); }
+
 export const defaultPlan = (t: TeamData): Plan => ({ formation: t.formation, lineup: [...t.lineup], tactics: { ...DEFAULT_TACTICS, ...t.tactics } });
 /** 選手データが変わっても壊れないよう、使える編成かを確かめる */
 export function validPlan(t: TeamData, p: Plan | undefined): p is Plan {

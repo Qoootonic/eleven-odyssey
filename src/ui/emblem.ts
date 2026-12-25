@@ -6,7 +6,7 @@ export const emblem = (id: string, code: string) => `<svg class="emblem" viewBox
   <defs><clipPath id="em-${id}"><path d="M14 35H86V62C86 82 68 96 50 104C32 96 14 82 14 62Z"/></clipPath></defs>
   <path d="M50 3L95 13V62C95 89 72 105 50 114C28 105 5 89 5 62V13Z" fill="#0b1638" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/>
   <text x="50" y="29" text-anchor="middle" font-size="18" font-weight="900" letter-spacing="1.5" fill="#fff">${esc(code)}</text>
-  <g clip-path="url(#em-${id})"><image href="${flagUrl(id)}" x="-4" y="34" width="108" height="72"/><path d="M50 30H90V108H50Z" fill="#000" opacity=".1"/></g></svg>`;
+  <g clip-path="url(#em-${id})"><image href="${flagUrl(id)}" x="4" y="35" width="92" height="69"/><path d="M50 30H90V108H50Z" fill="#000" opacity=".1"/></g></svg>`;
 
 /** 芝の上に置くボール */
 export const ballSvg = (() => {

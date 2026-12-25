@@ -1,5 +1,5 @@
 import { CIRCLE, DT, HL } from '../sim/const.ts';
-import { Match, type MatchOpts } from '../sim/match.ts';
+import { freeze, Match, thaw, type MatchOpts } from '../sim/match.ts';
 import type { Pad, TeamId } from '../sim/types.ts';
 
 /** 勝敗。まだ決まらなければ -1。5本ずつ、その後は1本ずつの延長 */
@@ -13,6 +13,23 @@ export function pkWinner(r: [boolean[], boolean[]]): TeamId | -1 {
   return n[0] === n[1] && g[0] !== g[1] ? (g[0] > g[1] ? 0 : 1) : -1;
 }
 
+/** 同点で終わった試合から、いまピッチにいる選手のままPK戦へ移る */
+export function afterMatch(m: Match): Shootout {
+  const off: number[] = [];
+  const teams = m.teams.map((ts, t) => {
+    const at = ts.slots.map((_, i) => m.p.find((p) => p.team === t && p.slot === i)!), g = at.findIndex((p) => m.isGK(p));
+    [at[0], at[g]] = [at[g], at[0]];
+    at.forEach((p, i) => { if (p.off) off.push(t * 11 + i); });
+    return { ...ts.data, formation: ts.formation, lineup: at.map((p) => p.info.no) };
+  }) as MatchOpts['teams'];
+  return new Shootout({ ...m.opts, teams, extra: false, seed: m.rng.s }, off);
+}
+export const freezePk = (s: Shootout) => JSON.stringify({ ...s, m: freeze(s.m) });
+export function thawPk(t: string): Shootout {
+  const d = JSON.parse(t) as Omit<Shootout, 'm'> & { m: string };
+  return Object.assign(Object.create(Shootout.prototype) as Shootout, d, { m: thaw(d.m) });
+}
+
 /** PK戦。試合の計算をそのまま使い、同じゴールへ交互に蹴る */
 export class Shootout {
   m: Match;
@@ -23,8 +40,10 @@ export class Shootout {
   private wait = 0;
   private flight = -1;
   private done = false;
-  constructor(o: MatchOpts) {
+  /** off は退場している選手の id */
+  constructor(o: MatchOpts, off: number[] = []) {
     this.m = new Match(o);
+    for (const i of off) this.m.p[i].off = true;
     this.m.noClock = true;
     this.order = [0, 1].map((t) => this.m.mates(t as TeamId).filter((p) => !this.m.isGK(p)).sort((a, b) => b.info.sht - a.info.sht).map((p) => p.id)) as [number[], number[]];
     this.team = this.m.rng.next() < 0.5 ? 0 : 1;

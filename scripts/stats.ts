@@ -14,7 +14,7 @@ function play(i: number, skill: Skill): Res {
   let ticks = 0;
   while (m.phase !== 'fulltime' && ticks < 60 * 60 * 15) {
     m.step([null, null]); ticks++;
-    if (m.phase === 'halftime') m.startSecondHalf();
+    if (m.phase === 'halftime') m.nextHalf();
     for (const e of m.events) if (e.type === 'restart') add(`再開:${e.kind}`); else if (e.type === 'post' || e.type === 'sub') add(e.type);
     m.events.length = 0;
   }

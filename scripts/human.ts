@@ -27,7 +27,7 @@ function play(seed: number) {
     if (hold) { pad[hold.b] = true; if (--hold.n <= 0) { hold = null; cool = 25; } }
     else if (press && cool <= 0) { hold = { b: press[0], n: press[1] }; }
     m.step([pad, null]);
-    if (m.phase === 'halftime') m.startSecondHalf();
+    if (m.phase === 'halftime') m.nextHalf();
     // 誰も触れないまま止まっていないか
     stuck = m.phase === 'play' && Math.hypot(b.x - lx, b.z - lz) < 0.02 ? stuck + 1 : 0; worst = Math.max(worst, stuck); lx = b.x; lz = b.z;
     m.events.length = 0;

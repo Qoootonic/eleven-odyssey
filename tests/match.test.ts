@@ -193,7 +193,7 @@ describe('通し', () => {
     let n = 0, still = 0;
     while (m.phase !== 'fulltime' && n++ < 60 * 60 * 14) {
       m.step([null, null]);
-      if (m.phase === 'halftime') m.startSecondHalf();
+      if (m.phase === 'halftime') m.nextHalf();
       m.events.length = 0;
       still = m.phase === 'play' && Math.hypot(m.ball.x - m.ball.ox, m.ball.z - m.ball.oz) < 0.01 ? still + 1 : 0;
       expect(still).toBeLessThan(60 * 5);

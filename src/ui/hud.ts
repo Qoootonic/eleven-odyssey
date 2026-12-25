@@ -2,7 +2,7 @@ import type { Input } from '../input/input.ts';
 import { keyName, padName } from '../input/input.ts';
 import { CURSOR_COLORS, type View } from '../render/view.ts';
 import { CHARGE_TIME } from '../sim/const.ts';
-import type { Match } from '../sim/match.ts';
+import { HALF_END, type Match } from '../sim/match.ts';
 import type { MatchEvent, RestartType } from '../sim/types.ts';
 import { flagImg } from '../data/flags.ts';
 import { settings } from '../settings.ts';
@@ -71,7 +71,7 @@ export class Hud {
   }
   private clock(m: Match) {
     for (const t of [0, 1]) this.text(`s${t}`, String(m.teams[t].stats.goals));
-    const base = m.half * 45, tot = Math.floor(m.clock), show = Math.min(tot, base * 60);
+    const base = HALF_END[m.half], tot = Math.floor(m.clock), show = Math.min(tot, base * 60);
     this.text('clock', `${String(Math.floor(show / 60)).padStart(2, '0')}:${String(show % 60).padStart(2, '0')}`);
     this.el.added.hidden = m.added < 0;
     if (m.added >= 0) this.text('added', `+${m.added}`);

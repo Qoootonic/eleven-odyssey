@@ -54,7 +54,11 @@ export interface MatchOpts {
   seed?: number;
   skill?: keyof typeof SKILLS;
   useAway?: boolean;
+  /** 同点なら延長（前後半15分ずつ）に入る */
+  extra?: boolean;
 }
+/** 前半・後半・延長前半・延長後半が終わる時刻（分） */
+export const HALF_END = [0, 45, 90, 105, 120];
 
 const newStats = (): Stats => ({ goals: 0, shots: 0, onTarget: 0, passes: 0, passOk: 0, fouls: 0, corners: 0, offsides: 0, yellow: 0, red: 0, saves: 0, poss: 0 });
 const BTNS: Btn[] = ['pass', 'shoot', 'through', 'long'];
@@ -99,6 +103,8 @@ export class Match {
   path: PathPt[] = [];
   lastPassBy: number = -1;
   scorer = -1;
+  /** 直前に通ったパスの出し手と受け手（アシストの記録用） */
+  assist: { by: number; to: number } | null = null;
   tick = 0;
 
   constructor(o: MatchOpts) {
@@ -197,7 +203,7 @@ export class Match {
   }
   setState(p: Player, st: Player['st'], dur: number) { p.st = st; p.t = 0; p.dur = dur; if (st !== 'kick') p.kick = null; }
   label() {
-    const m = Math.floor(this.clock / 60), base = this.half * 45;
+    const m = Math.floor(this.clock / 60), base = HALF_END[this.half];
     return m >= base ? `${base}+${m - base + 1}` : `${m + 1}`;
   }
 
@@ -230,6 +236,7 @@ export class Match {
       this.possT = this.poss === poss ? this.possT + DT : 0;
       if (this.pass && (this.pass.t += DT) > 4) this.pass = null;
     }
+    if (this.assist && b.owner >= 0 && b.owner !== this.assist.to) this.assist = null;
     this.holdT = b.held ? this.holdT + DT : 0;
     this.phases();
   }
@@ -237,9 +244,9 @@ export class Match {
   runClock() {
     const T = 45 * 60;
     this.clock += DT * (T / (this.opts.halfMinutes * 60));
-    const base = T * this.half;
+    const base = HALF_END[this.half] * 60;
     if (this.added < 0 && this.clock >= base) {
-      this.added = clamp(Math.round(this.stoppage / 60), 1, 8);
+      this.added = clamp(Math.round(this.stoppage / 60), 1, this.half > 2 ? 3 : 8);
       this.events.push({ type: 'added', min: this.added });
     }
     if (this.added >= 0 && this.clock >= base + this.added * 60 && this.phase !== 'goal') {
@@ -248,18 +255,20 @@ export class Match {
       const hot = (this.phase === 'play' && this.ball.x * this.dir[this.poss] > 24) || this.restart?.type === 'penalty' || this.next?.type === 'penalty' || this.ball.shotBy >= 0;
       if (hot && over < 90) return;
       if (this.next?.type === 'penalty' || this.restart?.type === 'penalty') return;
-      this.phase = this.half === 1 ? 'halftime' : 'fulltime';
+      const [a, b] = this.teams.map((t) => t.stats.goals), more = this.half === 1 || this.half === 3 || (this.half === 2 && !!this.opts.extra && a === b);
+      this.phase = more ? 'halftime' : 'fulltime';
       this.phaseT = 0;
-      this.events.push({ type: 'whistle', kind: this.half === 1 ? 'half' : 'full' });
+      this.events.push({ type: 'whistle', kind: more ? 'half' : 'full' });
     }
   }
-  startSecondHalf() {
-    this.half = 2;
-    this.clock = 45 * 60; this.stoppage = 0; this.added = -1;
-    this.dir = [-1, 1];
+  /** 後半、または延長の前半・後半を始める */
+  nextHalf() {
+    this.half++;
+    this.clock = HALF_END[this.half - 1] * 60; this.stoppage = 0; this.added = -1;
+    this.dir = this.half % 2 ? [1, -1] : [-1, 1];
     for (const p of this.p) p.stamina = Math.min(1, p.stamina + 0.12);
     this.applySubs();
-    this.kickoff(1);
+    this.kickoff(this.half % 2 ? 0 : 1);
   }
 
   /** 攻撃の操作になる場面か（守備ならボタンの意味が変わる） */
@@ -709,7 +718,7 @@ export class Match {
   touch(p: Player) {
     const b = this.ball;
     if (this.offside.includes(p.id)) { this.callOffside(p); return; }
-    if (this.pass && p.team === this.pass.team && p.id !== this.pass.from) { this.teams[p.team].stats.passOk++; this.donePass = { n: this.donePass.n + 1, kind: this.pass.kind }; }
+    if (this.pass && p.team === this.pass.team && p.id !== this.pass.from) { this.teams[p.team].stats.passOk++; this.donePass = { n: this.donePass.n + 1, kind: this.pass.kind }; this.assist = { by: this.pass.from, to: p.id }; }
     b.lastTouch = p.id; b.lastTeam = p.team;
     this.noDirect = -1;
     this.pass = null;
@@ -841,7 +850,9 @@ export class Match {
     if (own && this.ball.shotBy >= 0 && this.p[this.ball.shotBy].team === t) s = this.p[this.ball.shotBy];
     const og = !!s && s.team !== t;
     const name = s?.info.name ?? '';
-    this.goals.push({ team: t, no: s?.info.no ?? 0, name, min: this.label(), own: og });
+    const as = !og && s && this.assist && this.assist.to === s.id && this.assist.by !== s.id ? this.p[this.assist.by].info : null;
+    this.goals.push({ team: t, no: s?.info.no ?? 0, name, min: this.label(), own: og, ...(as && { assist: { no: as.no, name: as.name } }) });
+    this.assist = null;
     this.events.push({ type: 'goal', team: t, name, own: og }, { type: 'whistle', kind: 'start' });
     this.phase = 'goal'; this.phaseT = 0; this.wiped = false;
     this.stoppage += 30;
@@ -1023,3 +1034,11 @@ export class Match {
   }
 }
 export { laneSafety };
+
+/** 試合の途中を、そのまま保存できる形にする */
+export function freeze(m: Match): string { return JSON.stringify({ ...m, events: [] }); }
+export function thaw(s: string): Match {
+  const d = JSON.parse(s) as Match, m = Object.assign(Object.create(Match.prototype) as Match, d);
+  m.rng = new Rng(d.rng.s);
+  return m;
+}

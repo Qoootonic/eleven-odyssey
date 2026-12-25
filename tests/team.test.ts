@@ -63,9 +63,12 @@ describe('編成', () => {
 });
 
 describe('戦術', () => {
-  const height = (t: Partial<Tactics>) => { // 相手がボールを持つときの、最終ラインの高さ
-    const m = mk(t); let s = 0, n = 0;
-    for (let i = 0; i < 60 * 150; i++) { m.step([null, null]); m.events.length = 0; if (m.phase === 'play' && m.poss === 1 && i % 20 === 0) { s += Math.min(...m.mates(0).filter((p) => !m.isGK(p)).map((p) => p.x * m.dir[0])); n++; } }
+  const height = (t: Partial<Tactics>) => { // 相手が中盤でボールを持つときの、最終ラインの高さ（ボールの位置で変わるので、場面をそろえて数試合を平均）
+    let s = 0, n = 0;
+    for (let seed = 1; seed <= 4; seed++) {
+      const m = new Match({ teams: [{ ...J, tactics: { ...DEFAULT_TACTICS, ...t } }, TEAMS[1]], halfMinutes: 5, humans: [false, false], seed });
+      for (let i = 0; i < 60 * 240; i++) { m.step([null, null]); m.events.length = 0; if (m.phase === 'play' && m.poss === 1 && m.possT > 1 && Math.abs(m.ball.x) < 14 && i % 10 === 0) { s += Math.min(...m.mates(0).filter((p) => m.slotOf(p).label === 'CB').map((p) => p.x * m.dir[0])); n++; } }
+    }
     return s / n;
   };
   it('守備ラインの高さの指示で、実際の位置が変わる', () => { expect(height({ line: 1 })).toBeGreaterThan(height({ line: -1 }) + 3); });

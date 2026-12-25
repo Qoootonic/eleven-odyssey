@@ -10,7 +10,7 @@ import { Match } from '../src/sim/match.ts';
 const file = (f: string) => { const b = readFileSync(`src/audio/assets/${f}`); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer; };
 const no = async () => {};
 describe('BGM', () => {
-  for (const s of ['menu', 'match', 'result']) it(`${s} が途切れなく鳴り、繰り返しのつなぎ目が目立たない`, async () => {
+  for (const s of ['menu', 'ready', 'match', 'half', 'win', 'lose', 'result']) it(`${s} が途切れなく鳴り、繰り返しのつなぎ目が目立たない`, async () => {
     const midi = file(`${s}.mid`), [l, r] = await renderSong(midi, file('odyssey.sf3'), no);
     expect(l.length / RATE).toBeCloseTo(BasicMIDI.fromArrayBuffer(midi).duration, 2);
     let peak = 0;

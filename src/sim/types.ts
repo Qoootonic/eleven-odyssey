@@ -135,7 +135,7 @@ export interface Stats {
   goals: number; shots: number; onTarget: number; passes: number; passOk: number;
   fouls: number; corners: number; offsides: number; yellow: number; red: number; saves: number; poss: number;
 }
-export interface GoalRec { team: TeamId; no: number; name: string; min: string; own: boolean }
+export interface GoalRec { team: TeamId; no: number; name: string; min: string; own: boolean; assist?: { no: number; name: string } }
 
 export type MatchEvent =
   | { type: 'wipe' }

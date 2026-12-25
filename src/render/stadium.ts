@@ -234,12 +234,12 @@ function supporters(v: Venue, flags: string[], people: { x: number; y: number; z
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT, uW;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.z += sin(position.x * 0.9 + uT * 1.6) * sin(position.y * 0.7 + uT) * (0.12 + uW * 0.3);');
     };
-    const big = new THREE.Mesh(new THREE.PlaneGeometry(h * 1.5, h, 24, 16), cloth);
+    const big = new THREE.Mesh(new THREE.PlaneGeometry(h * 4 / 3, h, 24, 16), cloth);
     big.rotation.x = slope - Math.PI / 2;
     big.position.set((k ? 1 : -1) * Math.min(24, (v.hx - v.r) * 0.7), t.y + (t.rows / 2) * t.rise + 2.4, -v.hz - d);
     g.add(big);
     const own = people.filter((p, i) => i % 9 === k * 4 && (p.x < 10 ? 0 : 1) === k);
-    const hand = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.96, 0.64).translate(0.2, 1.62, 0.45), lively(new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide })), own.length);
+    const hand = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.86, 0.645).translate(0.2, 1.62, 0.45), lively(new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide })), own.length);
     own.forEach((p, i) => { mt.makeRotationY(p.ry).setPosition(p.x, p.y, p.z); hand.setMatrixAt(i, mt); });
     hand.userData.crowd = own.length;
     g.add(hand);

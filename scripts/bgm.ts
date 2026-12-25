@@ -95,6 +95,45 @@ const result: Song = { id: 'result', bpm: 96, beats: 64, parts: [
   { ch: 9, prog: 0, vol: 66, pan: 64, rev: 26, notes: drums(16, 0, { kick: 'X.........x.....', snare: '....x.......x...', shaker: 'x.x.x.x.x.x.x.x.' }, 68) },
 ] };
 
+// ── 試合前：イ短調の、だんだん高まる曲
+const pA = chords('Am F C G Am F Dm E'), pB = chords('F G Am C F G E E');
+const ready: Song = { id: 'ready', bpm: 120, beats: 64, parts: [
+  { ch: 0, prog: 61, vol: 80, pan: 70, rev: 50, notes: [
+    ...tune('r/4|r/4|r/4|r/4|A4/1.5 B4/.5 C5/2|C5/1.5 B4/.5 A4/2|D5/1 E5/1 F5/1 D5/1|E5/3 r/1', 80),
+    ...tune('F5/1.5 E5/.5 C5/2|D5/1.5 E5/.5 B4/2|C5/1 D5/1 E5/1 A5/1|G5/3 E5/1|A5/1.5 G5/.5 F5/2|G5/1.5 F5/.5 D5/2|E5/1 F5/1 E5/1 D5/1|B4/3 r/1', 90, 32)] },
+  { ch: 1, prog: 48, vol: 78, pan: 50, rev: 60, notes: [...pad(pA, 57, 60), ...arp(pA, 57, 0.5, [0, 1, 2, 1], 62), ...pad(pB, 57, 74, 32)] },
+  { ch: 3, prog: 33, vol: 96, pan: 64, rev: 8, notes: [...bass(pA, [[0, 0.45, 0], [0.5, 0.45, 0], [1, 0.45, 0], [1.5, 0.45, 0], [2, 0.45, 0], [2.5, 0.45, 0], [3, 0.45, 0], [3.5, 0.45, 0]], 80), ...bass(pB, [[0, 0.9, 0], [1.5, 0.45, 0], [2, 0.9, 7], [3, 0.9, 12]], 92, 32)] },
+  { ch: 9, prog: 0, vol: 90, pan: 64, rev: 28, notes: [...drums(4, 0, { kick: 'X.......X.......', tomL: '......x.......xx' }, 82), ...drums(3, 16, { kick: 'X.......X.......', tomL: '..x...x...x...x.', hat: 'x.x.x.x.x.x.x.x.' }, 84), ...fill(28), ...drums(7, 32, { kick: 'X.....x.X.......', snare: '....X..x....X...', ride: 'x.x.x.x.x.x.x.x.' }, 90), ...fill(60), ...crash(32, 48)] },
+] };
+// ── ハーフタイム：ヘ長調の軽い曲
+const hA = chords('F Dm Gm C7 F Dm Bb C7'), hB = chords('Bb C Am Dm Gm C7 F F');
+const half: Song = { id: 'half', bpm: 108, beats: 64, parts: [
+  { ch: 0, prog: 0, vol: 86, pan: 58, rev: 34, notes: [
+    ...tune('C5/.5 A4/.5 F4/1 A4/.5 C5/1.5|D5/1 C5/.5 A4/2.5|Bb4/.5 A4/.5 G4/1 Bb4/.5 D5/1.5|C5/3 r/1|C5/.5 A4/.5 F4/1 A4/.5 C5/1.5|F5/1 E5/.5 D5/2.5|D5/.5 C5/.5 Bb4/1 A4/.5 G4/1.5|C5/3 r/1', 82),
+    ...tune('D5/1.5 C5/.5 Bb4/2|E5/1.5 D5/.5 C5/2|C5/1 E5/1 A5/1.5 G5/.5|F5/3 r/1|Bb4/.5 C5/.5 D5/1 F5/2|E5/.5 D5/.5 C5/1 Bb4/2|A4/4|r/4', 84, 32), ...hits([...hA, ...hB], 48, [0.5, 1.5, 2.5, 3.5], 0.3, 50)] },
+  { ch: 1, prog: 48, vol: 58, pan: 70, rev: 55, notes: pad(hB, 57, 52, 32) },
+  { ch: 3, prog: 33, vol: 94, pan: 64, rev: 8, notes: bass([...hA, ...hB], [[0, 0.9, 0], [1.5, 0.45, 7], [2, 0.9, 0], [3.5, 0.45, 7]], 82) },
+  { ch: 9, prog: 0, vol: 74, pan: 64, rev: 20, notes: drums(16, 0, { kick: 'X.....x.X.......', snare: '....x.......x...', shaker: 'x.xxx.xxx.xxx.xx', conga: '..x..x....x..x..' }, 74) },
+] };
+// ── 勝利：ニ長調のファンファーレ
+const wA = chords('D G A D Bm G A A'), wB = chords('G A D Bm G A D D');
+const win: Song = { id: 'win', bpm: 138, beats: 64, parts: [
+  { ch: 0, prog: 56, vol: 94, pan: 60, rev: 48, notes: [
+    ...tune('D5/.5 D5/.5 D5/.5 A4/.5 D5/1 F#5/1|G5/1.5 F#5/.5 E5/1 D5/1|E5/.5 E5/.5 E5/.5 C#5/.5 E5/1 G5/1|F#5/3 r/1|F#5/1.5 E5/.5 D5/1 B4/1|D5/1.5 E5/.5 G5/2|A5/1 G5/1 F#5/1 E5/1|A5/3 r/1', 98),
+    ...tune('B5/1.5 A5/.5 G5/2|A5/1.5 G5/.5 E5/2|F#5/1 G5/1 A5/1 F#5/1|D5/3 r/1|G5/1 A5/1 B5/2|C#6/1 B5/1 A5/2|D6/4|r/4', 100, 32, -12)] },
+  { ch: 1, prog: 48, vol: 74, pan: 48, rev: 60, notes: [...pad(wA, 57, 64), ...tune('B5/1.5 A5/.5 G5/2|A5/1.5 G5/.5 E5/2|F#5/1 G5/1 A5/1 F#5/1|D5/3 r/1|G5/1 A5/1 B5/2|C#6/1 B5/1 A5/2|D6/4|r/4', 84, 32), ...pad(wB, 57, 64, 32)] },
+  { ch: 2, prog: 61, vol: 78, pan: 78, rev: 42, notes: [...hits(wA, 60, [0, 0.5, 1, 2, 3], 0.35, 82), ...hits(wB, 60, [0, 1.5, 2.5], 0.5, 86, 32)] },
+  { ch: 3, prog: 33, vol: 98, pan: 64, rev: 8, notes: bass([...wA, ...wB], [[0, 0.9, 0], [1, 0.9, 7], [2, 0.9, 0], [3, 0.45, 7], [3.5, 0.45, 12]], 92) },
+  { ch: 9, prog: 0, vol: 94, pan: 64, rev: 24, notes: [...drums(7, 0, { kick: 'X...X...X...X...', snare: '....X..x.x..X.xx', tamb: 'x.x.x.x.x.x.x.x.' }, 92), ...fill(28), ...drums(7, 32, { kick: 'X...X...X...X...', clap: '....X.......X...', open: '..x...x...x...x.', conga: 'x..x..x.x..x..x.' }, 94), ...fill(60), ...crash(0, 32, 48)] },
+] };
+// ── 敗戦：ニ短調の静かな曲
+const lA = chords('Dm Bb F C Dm Gm A A7');
+const lose: Song = { id: 'lose', bpm: 76, beats: 32, parts: [
+  { ch: 0, prog: 0, vol: 90, pan: 64, rev: 62, notes: [...tune('A4/1.5 G4/.5 F4/1 D5/1|D5/1.5 C5/.5 Bb4/2|A4/1.5 Bb4/.5 C5/1 A4/1|G4/3 E4/1|F4/1.5 G4/.5 A4/1 D5/1|Bb4/2 A4/1 G4/1|A4/3 C#5/1|E5/2 r/2', 76), ...arp(lA, 45, 0.5, [0, 1, 2, 3], 46)] },
+  { ch: 1, prog: 48, vol: 72, pan: 52, rev: 70, notes: pad(lA, 53, 56) },
+  { ch: 3, prog: 33, vol: 76, pan: 64, rev: 14, notes: bass(lA, [[0, 3.8, 0]], 64) },
+] };
+
 // ── MIDI ファイル
 const vlq = (n: number) => { const o = [n & 127]; while ((n >>= 7)) o.unshift((n & 127) | 128); return o; };
 const be = (n: number, l: number) => Array.from({ length: l }, (_, i) => (n >> ((l - 1 - i) * 8)) & 255);
@@ -123,7 +162,7 @@ function midi(s: Song) {
   }
   return Buffer.from([...Buffer.from('MThd'), ...be(6, 4), 0, 1, ...be(trs.length, 2), ...be(PPQ, 2), ...trs.flat()]);
 }
-const files = [menu, game, result].map((s) => { const b = midi(s); writeFileSync(`${OUT}/${s.id}.mid`, b); console.log(`${s.id}.mid ${b.length}バイト ${((s.beats * 60) / s.bpm).toFixed(1)}秒`); return b; });
+const files = [menu, ready, game, half, win, lose, result].map((s) => { const b = midi(s); writeFileSync(`${OUT}/${s.id}.mid`, b); console.log(`${s.id}.mid ${b.length}バイト ${((s.beats * 60) / s.bpm).toFixed(1)}秒`); return b; });
 
 // ── サウンドフォント
 const src = process.argv[2];

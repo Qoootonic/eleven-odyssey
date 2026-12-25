@@ -1,0 +1,132 @@
+export type TeamId = 0 | 1;
+export type Pos = 'GK' | 'DF' | 'MF' | 'FW';
+
+/** 能力値は 1〜99 */
+export interface PlayerData {
+  no: number;
+  name: string;
+  pos: Pos;
+  spd: number;
+  sht: number;
+  pas: number;
+  def: number;
+  sta: number;
+  skin?: number;
+  hair?: number;
+}
+export interface Kit { shirt: string; shorts: string; socks: string; accent: string; num: string }
+export interface TeamData {
+  id: string;
+  name: string;
+  code: string;
+  formation: string;
+  kit: Kit;
+  away: Kit;
+  gk: Kit;
+  /** 先発の背番号。formation の枠の順 */
+  lineup: number[];
+  players: PlayerData[];
+}
+
+export interface Pad {
+  mx: number;
+  mz: number;
+  dash: boolean;
+  pass: boolean;
+  shoot: boolean;
+  through: boolean;
+  long: boolean;
+}
+export const emptyPad = (): Pad => ({ mx: 0, mz: 0, dash: false, pass: false, shoot: false, through: false, long: false });
+
+export type Btn = 'pass' | 'shoot' | 'through' | 'long';
+export type KickKind = 'pass' | 'long' | 'through' | 'shot' | 'clear';
+export interface Kick {
+  kind: KickKind;
+  /** 0〜1 の強さ */
+  c: number;
+  dx: number;
+  dz: number;
+  /** ボールを離すまでの残り時間 */
+  t: number;
+  target?: number;
+  aimZ?: number;
+}
+
+/** run=自由に動ける。それ以外は動作中 */
+export type PState = 'run' | 'kick' | 'slide' | 'stagger' | 'down' | 'dive' | 'jump' | 'celebrate' | 'dejected';
+
+export interface Player {
+  id: number;
+  team: TeamId;
+  slot: number;
+  info: PlayerData;
+  x: number; z: number; y: number;
+  vx: number; vz: number;
+  ox: number; oz: number;
+  face: number; // atan2(vz, vx)
+  st: PState;
+  t: number; // 状態の経過時間
+  dur: number; // 状態の長さ
+  kick: Kick | null;
+  /** 目標と走り方 */
+  tx: number; tz: number; sprint: boolean;
+  stamina: number;
+  yellow: number;
+  off: boolean;
+  /** ボールに触れない残り時間 */
+  cool: number;
+  /** 奪われない残り時間 */
+  grace: number;
+  contact: number; // 最後に接触判定したキック番号
+  slid: boolean; // このスライディングで判定済みか
+  think: number;
+  run: number; // 裏へ走る残り時間
+  offX: number; offZ: number; // パスコースを作るためのずらし
+  diveZ: number; diveY: number;
+  react: number;
+  used: boolean; // 交代で入った選手か
+}
+
+export interface Ball {
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  ax: number; az: number;
+  ox: number; oy: number; oz: number;
+  owner: number;
+  held: boolean; // GKが手で持っている
+  kickId: number;
+  lastTouch: number;
+  lastTeam: TeamId;
+  shotBy: number;
+}
+
+export type RestartType = 'kickoff' | 'throwin' | 'goalkick' | 'corner' | 'freekick' | 'penalty';
+export interface Restart {
+  type: RestartType;
+  team: TeamId;
+  x: number; z: number;
+  indirect: boolean;
+  taker: number;
+}
+export type Phase = 'ready' | 'play' | 'dead' | 'goal' | 'halftime' | 'fulltime';
+
+export interface Stats {
+  goals: number; shots: number; onTarget: number; passes: number; passOk: number;
+  fouls: number; corners: number; offsides: number; yellow: number; red: number; saves: number; poss: number;
+}
+export interface GoalRec { team: TeamId; no: number; name: string; min: string; own: boolean }
+
+export type MatchEvent =
+  | { type: 'wipe' }
+  | { type: 'whistle'; kind: 'start' | 'foul' | 'half' | 'full' | 'out' }
+  | { type: 'kick'; power: number }
+  | { type: 'goal'; team: TeamId; name: string; own: boolean }
+  | { type: 'post' }
+  | { type: 'save'; name: string }
+  | { type: 'restart'; kind: RestartType; team: TeamId }
+  | { type: 'foul'; team: TeamId; name: string }
+  | { type: 'offside'; team: TeamId; name: string }
+  | { type: 'card'; color: 'yellow' | 'red'; team: TeamId; name: string }
+  | { type: 'sub'; team: TeamId; out: string; in: string }
+  | { type: 'added'; min: number };

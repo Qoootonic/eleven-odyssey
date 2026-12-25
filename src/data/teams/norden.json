@@ -1,0 +1,30 @@
+{
+  "id": "norden",
+  "name": "ノルデン",
+  "code": "NOR",
+  "formation": "4-4-2",
+  "kit": {"shirt":"#c8202f","shorts":"#ffffff","socks":"#c8202f","accent":"#ffffff","num":"#ffffff"},
+  "away": {"shirt":"#ffffff","shorts":"#14213d","socks":"#ffffff","accent":"#c8202f","num":"#14213d"},
+  "gk": {"shirt":"#3aa35b","shorts":"#173b23","socks":"#3aa35b","accent":"#173b23","num":"#ffffff"},
+  "lineup": [1,3,4,5,2,11,6,8,7,9,10],
+  "players": [
+    {"no":1,"name":"ハルデン","pos":"GK","spd":58,"sht":30,"pas":64,"def":83,"sta":74,"skin":0,"hair":3},
+    {"no":12,"name":"ヴィクセン","pos":"GK","spd":56,"sht":28,"pas":60,"def":76,"sta":73,"skin":0,"hair":1},
+    {"no":2,"name":"リンドホルム","pos":"DF","spd":80,"sht":58,"pas":75,"def":76,"sta":85,"skin":0,"hair":3},
+    {"no":3,"name":"オストヴィク","pos":"DF","spd":81,"sht":56,"pas":76,"def":75,"sta":84,"skin":0,"hair":1},
+    {"no":4,"name":"ブレンスカ","pos":"DF","spd":72,"sht":52,"pas":70,"def":84,"sta":80,"skin":0,"hair":3},
+    {"no":5,"name":"トルヴェン","pos":"DF","spd":71,"sht":50,"pas":72,"def":83,"sta":81,"skin":0,"hair":1},
+    {"no":13,"name":"スヴェルド","pos":"DF","spd":73,"sht":48,"pas":68,"def":78,"sta":78,"skin":0,"hair":0},
+    {"no":14,"name":"ニーガルド","pos":"DF","spd":79,"sht":55,"pas":71,"def":74,"sta":81,"skin":0,"hair":3},
+    {"no":6,"name":"エイヴァル","pos":"MF","spd":76,"sht":74,"pas":84,"def":78,"sta":88,"skin":0,"hair":3},
+    {"no":7,"name":"フロストマン","pos":"MF","spd":86,"sht":78,"pas":79,"def":62,"sta":85,"skin":0,"hair":1},
+    {"no":8,"name":"カルドセン","pos":"MF","spd":75,"sht":76,"pas":80,"def":80,"sta":87,"skin":0,"hair":2},
+    {"no":11,"name":"イェルソン","pos":"MF","spd":85,"sht":79,"pas":80,"def":60,"sta":84,"skin":0,"hair":3},
+    {"no":15,"name":"モルク","pos":"MF","spd":77,"sht":70,"pas":76,"def":74,"sta":83,"skin":0,"hair":1},
+    {"no":16,"name":"ラグナー・ビョル","pos":"MF","spd":82,"sht":73,"pas":75,"def":63,"sta":80,"skin":0,"hair":0},
+    {"no":9,"name":"ストルムベリ","pos":"FW","spd":82,"sht":88,"pas":70,"def":52,"sta":82,"skin":0,"hair":3},
+    {"no":10,"name":"アクセルード","pos":"FW","spd":84,"sht":84,"pas":80,"def":55,"sta":81,"skin":0,"hair":1},
+    {"no":17,"name":"ヴァレン","pos":"FW","spd":83,"sht":79,"pas":70,"def":50,"sta":79,"skin":0,"hair":3},
+    {"no":18,"name":"ホルムステン","pos":"DF","spd":74,"sht":50,"pas":69,"def":77,"sta":80,"skin":0,"hair":1}
+  ]
+}

@@ -49,12 +49,14 @@ export class Hud {
     const tn = (t: number) => m.teams[t].data.name;
     switch (e.type) {
       case 'wipe': this.wipe.classList.remove('go'); void this.wipe.offsetWidth; this.wipe.classList.add('go'); break;
-      case 'goal': this.queue = []; this.timer = 0; this.say('GOAL!', `${e.name}${e.own ? '（オウンゴール）' : ''}　${tn(e.team)}`, 'goal', 3, [m.teams[e.team].data.id]); break;
+      case 'goal': this.queue = []; this.timer = 0; this.say('ゴーーール！！', `${e.name}${e.own ? '（オウンゴール）' : ''}　${tn(e.team)}`, 'goal', 3, [m.teams[e.team].data.id]); break;
       case 'super': this.queue = []; this.timer = 0; this.say(SUPERS[e.move - 1], `${e.name}の必殺シュート`, `super s${e.move}`, 1.1); break;
       case 'offside': this.say('オフサイド', e.name); break;
       case 'foul': this.say('ファウル', e.name, '', 1); break;
       case 'card': this.say(e.color === 'yellow' ? 'イエローカード' : '退場', e.name, e.color, 1.5); break;
-      case 'restart': if (e.kind !== 'kickoff' && e.kind !== 'throwin') this.say(RESTART[e.kind], tn(e.team), '', 0.9); break;
+      case 'restart': if (e.kind !== 'kickoff') this.say(RESTART[e.kind], tn(e.team), e.kind === 'throwin' || e.kind === 'goalkick' ? 'mini' : '', e.kind === 'throwin' ? 0.8 : 1); break;
+      case 'save': if (!m.noClock) this.say('ナイスセーブ！', e.name, '', 0.9); break;
+      case 'post': if (!m.noClock) this.say('惜しい！', 'ゴールの枠に当たった', '', 1); break;
       case 'sub': this.say('選手交代', `${tn(e.team)}　OUT ${e.out}　IN ${e.in}`, '', 1.6); break;
       case 'added': this.say(`アディショナルタイム ${e.min}分`, '', '', 1.8); break;
     }
@@ -92,7 +94,7 @@ export class Hud {
       const n = this.queue.shift(), b = this.el.banner;
       if (n) {
         b.className = `banner ${n.cls}`;
-        b.innerHTML = `<div><b>${esc(n.big)}</b>${n.small ? `<span>${n.flags[0] ? flagImg(n.flags[0]) : ''} ${esc(n.small)} ${n.flags[1] ? flagImg(n.flags[1]) : ''}</span>` : ''}</div>`;
+        b.innerHTML = `<div><b>${n.cls === 'goal' ? [...n.big].map((c, i) => `<i style="--i:${i}">${c}</i>`).join('') : esc(n.big)}</b>${n.small ? `<span>${n.flags[0] ? flagImg(n.flags[0]) : ''} ${esc(n.small)} ${n.flags[1] ? flagImg(n.flags[1]) : ''}</span>` : ''}</div>`;
         this.timer = this.queue.length ? Math.min(n.t, 1) : n.t;
         this.cache.banner = '1';
       } else if (this.cache.banner) { b.innerHTML = ''; this.cache.banner = ''; }

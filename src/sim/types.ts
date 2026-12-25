@@ -134,6 +134,8 @@ export interface Ball {
   /** 転がりの減速。天候で変わる */
   roll: number;
   /** 必殺シュートの種類。普通の球は 0 */
+  /** 前からゴールへ入り、網の中にあるか */
+  net: boolean;
   sup: number;
 }
 export type Weather = 'sunny' | 'cloudy' | 'rain' | 'snow';

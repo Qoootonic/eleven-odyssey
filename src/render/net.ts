@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { GOAL_H, GOAL_HW, HL } from '../sim/const.ts';
+import { GOAL_H, GOAL_HW, HL, NET_DEEP, NET_TOP } from '../sim/const.ts';
 
 type P3 = [number, number, number];
-const H = 1 / 120, CELL = 0.3, WAVE = 6, STIFF = 34, DAMP = 1.8, MAX = 1.15;
+const H = 1 / 120, CELL = 0.24, WAVE = 5.5, STIFF = 26, DAMP = 2.3, MAX = 1.15;
 
 /** ネット1面。格子の点を面の外向きにだけ動かし、波のように揺らす。ふちは枠に留める */
 export class NetPanel {
@@ -11,6 +11,7 @@ export class NetPanel {
   d: Float32Array; v: Float32Array;
   readonly nu: number; readonly nv: number;
   awake = false;
+  private eu: THREE.Vector3; private ev: THREE.Vector3;
   private base: Float32Array;
   private n: THREE.Vector3;
   constructor(c: [P3, P3, P3, P3], ru: number, rv: number, mat: THREE.Material, inside: THREE.Vector3) {
@@ -25,14 +26,15 @@ export class NetPanel {
       if (i < nu && j < nv) idx.push(o, o + 1, o + nu + 2, o, o + nu + 2, o + nu + 1);
     }
     this.n = B.clone().sub(A).cross(D.clone().sub(A)).normalize();
+    this.eu = B.clone().sub(A).normalize(); this.ev = D.clone().sub(A).normalize();
     if (this.n.dot(inside.clone().sub(A)) > 0) this.n.negate();
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.base.slice(), 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
     this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false;
   }
-  private each(f: (o: number, x: number, y: number, z: number) => void) {
+  private each(f: (o: number, x: number, y: number, z: number, edge: number) => void) {
     const w = this.nu + 1, b = this.base;
-    for (let j = 1; j < this.nv; j++) for (let i = 1; i < this.nu; i++) { const o = j * w + i; f(o, b[o * 3], b[o * 3 + 1], b[o * 3 + 2]); }
+    for (let j = 1; j < this.nv; j++) for (let i = 1; i < this.nu; i++) { const o = j * w + i; f(o, b[o * 3], b[o * 3 + 1], b[o * 3 + 2], Math.min(1, Math.min(i, j, this.nu - i, this.nv - j) * 0.7)); }
   }
   /** (x,y,z) のあたりを、外向きの速さ s で突く。size は広がり(m) */
   hit(x: number, y: number, z: number, s: number, size: number) {
@@ -42,11 +44,12 @@ export class NetPanel {
   /** ボールが面より外へ出ていれば、その分だけ網を押し出す */
   push(x: number, y: number, z: number) {
     const b = this.base, n = this.n, out = (x - b[0]) * n.x + (y - b[1]) * n.y + (z - b[2]) * n.z + 0.13;
-    if (out <= 0 || out > 1.5) return;
-    this.each((o, a, e, c) => {
-      const dx = x - a, dy = y - e, dz = z - c, r2 = dx * dx + dy * dy + dz * dz - (out - 0.13) ** 2, q = Math.min(MAX, out) * Math.exp(-Math.max(0, r2) / 0.55);
+    if (out <= 0 || out > 1.5) return 0;
+    this.each((o, a, e, c, edge) => {
+      const dx = x - a, dy = y - e, dz = z - c, r2 = dx * dx + dy * dy + dz * dz - (out - 0.13) ** 2, l2 = Math.max(0, r2), q = Math.min(MAX, out) * (0.55 * Math.exp(-l2 / 0.09) + 0.45 * Math.exp(-Math.sqrt(l2) / 0.8)) * edge; // ボールの形にくぼみ、まわりはテントのように引っぱられる
       if (q > 0.02 && q > this.d[o]) { this.d[o] = q; this.awake = true; if (this.v[o] < 0) this.v[o] = 0; }
     });
+    return out;
   }
   step() {
     const w = this.nu + 1, { d, v } = this, c = (WAVE * WAVE) / (CELL * CELL);
@@ -58,7 +61,11 @@ export class NetPanel {
     let e = 0; const p = this.mesh.geometry.attributes.position as THREE.BufferAttribute, a = p.array as Float32Array, b = this.base, n = this.n;
     this.each((o) => { e = Math.max(e, Math.abs(this.d[o]), Math.abs(this.v[o]) * 0.1); });
     if (e < 0.004) { this.d.fill(0); this.v.fill(0); this.awake = false; }
-    this.each((o) => { const k = this.d[o]; a[o * 3] = b[o * 3] + n.x * k; a[o * 3 + 1] = b[o * 3 + 1] + n.y * k; a[o * 3 + 2] = b[o * 3 + 2] + n.z * k; });
+    const { d, eu, ev } = this, w = this.nu + 1;
+    this.each((o) => { // へこんだ所へ、まわりの網目が引き寄せられる
+      const k = d[o], m = Math.min(1, Math.abs(k) * 2.5) * 0.2, u = Math.max(-0.12, Math.min(0.12, (d[o + 1] - d[o - 1]) * m)), v = Math.max(-0.12, Math.min(0.12, (d[o + w] - d[o - w]) * m));
+      a[o * 3] = b[o * 3] + n.x * k + eu.x * u + ev.x * v; a[o * 3 + 1] = b[o * 3 + 1] + n.y * k + eu.y * u + ev.y * v; a[o * 3 + 2] = b[o * 3 + 2] + n.z * k + eu.z * u + ev.z * v;
+    });
     p.needsUpdate = true;
   }
 }
@@ -69,15 +76,16 @@ export class Nets {
   /** [左, 右] それぞれ 奥・天井・手前と奥の横 */
   goals: NetPanel[][];
   private last: P3 | null = null;
-  private vel: P3 = [0, 0, 0];
   private rest = 0;
+  private lazy = 0;
+  private touch = [0, 0, 0, 0];
   constructor(mat: THREE.Material) {
     this.goals = [-1, 1].map((s) => {
-      const x = s * HL, X = s * (HL + 2.1), T = s * (HL + 0.9), h = GOAL_H + 0.06, Z = GOAL_HW + 0.06, mid = new THREE.Vector3(s * (HL + 0.7), 1, 0);
+      const x = s * HL, X = s * (HL + NET_DEEP), T = s * (HL + NET_TOP), h = GOAL_H + 0.06, Z = GOAL_HW + 0.06, mid = new THREE.Vector3(s * (HL + 0.7), 1, 0);
       const l = [
         new NetPanel([[X, 0, -Z], [X, 0, Z], [T, h, Z], [T, h, -Z]], 28, 10, mat, mid),
-        new NetPanel([[x, h, -Z], [x, h, Z], [T, h, Z], [T, h, -Z]], 28, 4, mat, mid),
-        ...[-Z, Z].map((z) => new NetPanel([[x, 0, z], [X, 0, z], [T, h, z], [x, h, z]], 8, 9, mat, mid)),
+        new NetPanel([[x, h, -Z], [x, h, Z], [T, h, Z], [T, h, -Z]], 28, 8, mat, mid),
+        ...[-Z, Z].map((z) => new NetPanel([[x, 0, z], [X, 0, z], [T, h, z], [x, h, z]], 9, 9, mat, mid)),
       ];
       l.forEach((p) => this.group.add(p.mesh));
       return l;
@@ -85,23 +93,20 @@ export class Nets {
   }
   /** dt は画面の中で経った時間。cut は場面の切り替わり */
   update(dt: number, x: number, y: number, z: number, cut = false) {
-    const o = this.last, v = this.vel;
+    const o = this.last;
     this.last = [x, y, z];
     if (dt <= 0) return;
-    if (cut || !o || Math.hypot(x - o[0], y - o[1], z - o[2]) > 60 * dt + 0.5) { this.vel = [0, 0, 0]; return; }
-    const now: P3 = [(x - o[0]) / dt, (y - o[1]) / dt, (z - o[2]) / dt], s = Math.sign(x), g = this.goals[s > 0 ? 1 : 0];
-    const inside = Math.abs(x) > HL && Math.abs(x) < HL + 2.6 && Math.abs(z) < GOAL_HW + 0.4 && y < GOAL_H + 0.4;
+    if (cut || !o || Math.hypot(x - o[0], y - o[1], z - o[2]) > 60 * dt + 0.5) return;
+    const sp = Math.hypot(x - o[0], y - o[1], z - o[2]) / dt, s = Math.sign(x), g = this.goals[s > 0 ? 1 : 0];
+    this.lazy = sp > 0.25 ? 0 : this.lazy + dt;
+    const inside = Math.abs(x) > HL && Math.abs(x) < HL + NET_DEEP + 1 && Math.abs(z) < GOAL_HW + 0.9 && y < GOAL_H + 0.9 && this.lazy < 0.4; // しばらく止まって網にもたれているだけなら、揺れを収める
     if (inside) {
-      const stop = (i: number, side: number) => Math.max(0, v[i] * side - Math.max(0, now[i] * side)); // 急に失った、外向きの速さ
-      const hx = Math.abs(x) > HL + 1.2 ? stop(0, s) : 0, hy = y > GOAL_H - 0.5 ? stop(1, 1) : 0, sz = Math.sign(z), hz = Math.abs(z) > GOAL_HW - 0.6 ? stop(2, sz) : 0;
-      const all = Math.hypot(hx, hy, hz);
-      if (hx > 3) g[0].hit(x, y, z, Math.min(30, hx) * 0.62, 0.62);
-      if (hy > 3) g[1].hit(x, y, z, Math.min(30, hy) * 0.5, 0.5);
-      if (hz > 3) g[sz > 0 ? 3 : 2].hit(x, y, z, Math.min(30, hz) * 0.55, 0.55);
-      if (all > 3) for (const p of g) p.hit(x, y, z, Math.min(30, all) * 0.07, 2.4); // つながった網全体へ伝わる震え
-      for (const p of g) p.push(x, y, z);
+      g.forEach((p, i) => { // 触れた瞬間、つながった網全体へ震えが走る
+        const out = p.push(x, y, z);
+        if (out > 0.02 && this.touch[i] <= 0 && sp > 3) for (const q of g) q.hit(x, y, z, Math.min(30, sp) * (q === p ? 0.16 : 0.1), q === p ? 1.3 : 2);
+        this.touch[i] = out > 0.02 ? 0.25 : this.touch[i] - dt;
+      });
     }
-    this.vel = now;
     this.rest = Math.min(0.1, this.rest + dt);
     const l = this.goals.flat().filter((p) => p.awake);
     while (this.rest >= H) { this.rest -= H; for (const p of l) p.step(); if (inside) for (const p of g) p.push(x, y, z); }

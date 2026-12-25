@@ -5,6 +5,8 @@ import { TEAMS } from '../src/data/teams/index.ts';
 import { RATE, renderSong } from '../src/audio/render.ts';
 import { SFX, synth } from '../src/audio/sfx.ts';
 import { line } from '../src/audio/voice.ts';
+import { CLIPS } from '../src/audio/voice.clips.ts';
+import type { MatchEvent } from '../src/sim/types.ts';
 import { Match } from '../src/sim/match.ts';
 
 const file = (f: string) => { const b = readFileSync(`src/audio/assets/${f}`); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer; };
@@ -37,8 +39,15 @@ describe('実況', () => {
   it('得点の状況に合った言葉になり、選手名は話さない', () => {
     const m = new Match({ teams: [TEAMS[0], TEAMS[1]], halfMinutes: 5, humans: [true, false], seed: 1 }), g = m.teams[0].stats, o = m.teams[1].stats;
     const say = () => line({ type: 'goal', team: 0, name: '選手名', own: false }, m)![0];
-    g.goals = 1; expect(say()).toContain('先制点'); expect(say()).not.toContain('選手名');
-    o.goals = 1; expect(say()).toContain('同点'); g.goals = 2; expect(say()).toContain('勝ち越し'); g.goals = 3; expect(say()).toContain('リード'); o.goals = 5; expect(say()).toContain('一点を返し');
-    expect(line({ type: 'whistle', kind: 'full' }, m)![0]).toContain(`${TEAMS[1].name}の勝利`);
+    g.goals = 1; expect(say()[0]).toMatch(/^goal/); expect(say()).toContain('first'); expect(say()).toContain(`t:${TEAMS[0].id}`);
+    o.goals = 1; expect(say()).toContain('equal'); g.goals = 2; expect(say()).toContain('lead'); g.goals = 3; expect(say()).toContain('more'); o.goals = 5; expect(say()).toContain('back');
+    expect(line({ type: 'whistle', kind: 'full' }, m)![0]).toEqual(['full', `t:${TEAMS[1].id}`, 'win']);
+  });
+  it('どの出来事の言葉も、録音がそろっている', () => {
+    const m = new Match({ teams: [TEAMS[0], TEAMS[1]], halfMinutes: 5, humans: [true, false], seed: 1 }), t = 0 as const, name = '';
+    const ev: MatchEvent[] = [{ type: 'super', move: 1, name, team: t } as MatchEvent, { type: 'post' }, { type: 'save', name }, { type: 'kick', power: 1 }, { type: 'card', color: 'red', team: t, name } as MatchEvent, { type: 'card', color: 'yellow', team: t, name } as MatchEvent, { type: 'foul', team: t, name }, { type: 'offside', team: t, name },
+      ...(['throwin', 'goalkick', 'corner', 'freekick', 'penalty'] as const).map((kind) => ({ type: 'restart', kind, team: t }) as MatchEvent), { type: 'sub', team: t, out: '', in: '' }, ...[1, 5, 14].map((min) => ({ type: 'added', min }) as MatchEvent), { type: 'whistle', kind: 'half' }, { type: 'whistle', kind: 'full' }, { type: 'goal', team: t, name, own: true }];
+    for (const e of ev) for (let i = 0; i < 20; i++) { const l = line(e, m)!; expect(l, JSON.stringify(e)).not.toBeNull(); for (const k of l[0]) expect(CLIPS, k).toHaveProperty([k]); }
+    for (const q of TEAMS) expect(CLIPS).toHaveProperty([`t:${q.id}`]);
   });
 });

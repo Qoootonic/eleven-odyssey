@@ -46,6 +46,18 @@ describe('ルール', () => {
     expect(has(m, (e) => e.type === 'offside')).toBe(true);
     expect(m.next).toMatchObject({ type: 'freekick', team: 1, indirect: true });
   });
+  it('オフサイドの位置の味方は、シュートをよけるので笛が鳴らない', () => {
+    const run = (shot: boolean) => {
+      const m = new Match({ teams: [TEAMS[0], TEAMS[1]], halfMinutes: 5, humans: [false, false], seed: 1 }), d = m.dir[0], b = m.ball, q = m.p.find((p) => p.team === 0 && !m.isGK(p))!;
+      m.phase = 'play'; m.restart = null;
+      for (const p of m.p) if (p !== q) p.z = p.oz = 30;
+      Object.assign(q, { x: 30 * d, ox: 30 * d, z: 0, oz: 0, cool: 0 });
+      Object.assign(b, { owner: -1, held: false, x: 30.2 * d, ox: 29.8 * d, y: 0.2, oy: 0.2, z: 0, oz: 0, vx: 20 * d, vy: 0, vz: 0, shotBy: shot ? 9 : -1 });
+      m.offside = [q.id]; m.events.length = 0; m.contacts();
+      return m.events.some((e) => e.type === 'offside');
+    };
+    expect(run(false)).toBe(true); expect(run(true)).toBe(false);
+  });
   it('最終ラインより手前、またはスローインならオフサイドではない', () => {
     const m = open(mk());
     const a = give(m, 8, 10, 0);

@@ -1,5 +1,7 @@
 // 単位はメートルと秒。x=ピッチの長さ方向、z=幅方向（＋が手前）、y=高さ
 export const DT = 1 / 60;
+/** ゴールネットの奥行き(m)。上と、地面の所。プロの競技場に多い箱形 */
+export const NET_TOP = 2, NET_DEEP = 2.5;
 export const HL = 52.5; // ピッチの長さの半分
 export const HW = 34; // 幅の半分
 export const GOAL_HW = 3.66;

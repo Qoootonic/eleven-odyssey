@@ -18,7 +18,7 @@ export function pickTarget(m: Match, p: Player, dx: number, dz: number, want: nu
     if (da > maxAng) continue;
     let s = -(sq(da / 0.42)) - sq((dist - want) / 22) * (dist > want ? 1 : 0.55);
     s += Math.min(1, m.nearest(p.team === 0 ? 1 : 0, q.x, q.z)[1] / 6) * 0.35;
-    if (q.x * d > line + 0.3) s -= 0.5;
+    if (q.x * d > line + 0.2) s -= 1.5; // オフサイドにならない味方を優先
     if (gk) s -= 1.6;
     if (s > bs) (bs = s), (best = q.id);
   }

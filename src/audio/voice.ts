@@ -21,7 +21,7 @@ function speak(words: string[], p: number) {
     const c = CLIPS[w];
     if (!c) continue;
     const s = ctx.createBufferSource(); s.buffer = buf; s.connect(out); s.start(t, c[0], c[1] + 0.05);
-    now.push(s); t += c[1] + 0.06;
+    now.push(s); t += c[1] + 0.14;
   }
   until = t; rank = p;
 }

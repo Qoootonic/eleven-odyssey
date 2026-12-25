@@ -8,7 +8,10 @@ import readyUrl from './assets/ready.mid?url';
 import halfUrl from './assets/half.mid?url';
 import winUrl from './assets/win.mid?url';
 import loseUrl from './assets/lose.mid?url';
-import voiceUrl from './assets/voice.mp3?url';
+import genkiUrl from './assets/voice-genki.mp3?url';
+import atsuiUrl from './assets/voice-atsui.mp3?url';
+import shibuiUrl from './assets/voice-shibui.mp3?url';
+import onnaUrl from './assets/voice-onna.mp3?url';
 import bankUrl from './assets/odyssey.sf3?url';
 import { announce, hush, setVoice } from './voice.ts';
 import { loadBank, storeBank } from './bank.ts';
@@ -70,12 +73,18 @@ export class Sound {
       this.volumes();
       void c.resume().catch(() => {});
       this.voice = c.createGain(); this.voice.connect(out); this.volumes();
-      void load(voiceUrl).then((b) => c.decodeAudioData(b)).then((b) => setVoice(c, this.voice!, b)).catch(() => { /* 実況がなくても遊べる */ });
+      void this.useVoice();
       this.makeFx();
       void this.pump();
     } catch { this.ctx = null; }
   }
   private voice: GainNode | null = null;
+  /** 設定で選んだ実況の声を読み込む */
+  async useVoice() {
+    const c = this.ctx, id = settings.voice;
+    if (!c) return;
+    try { const b = await c.decodeAudioData(await load({ genki: genkiUrl, atsui: atsuiUrl, shibui: shibuiUrl, onna: onnaUrl }[id])); if (settings.voice === id) setVoice(c, this.voice!, b, id); } catch { /* 実況がなくても遊べる */ }
+  }
   private makeFx() {
     // まとめて作ると一瞬止まるので、1つずつ
     const list: Sfx[] = [...SFX];

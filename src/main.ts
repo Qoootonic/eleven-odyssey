@@ -32,7 +32,7 @@ import type { Pad, TeamData, Tactics, TeamId, Weather } from './sim/types.ts';
 import { Rng } from './sim/util.ts';
 import { FORMATIONS } from './sim/formations.ts';
 import { sound } from './audio/audio.ts';
-import { announceStart, testVoice } from './audio/voice.ts';
+import { announceStart, prepare, testVoice } from './audio/voice.ts';
 import { bestLineup, changeFormation, planOf, setPlan, teamFor, type Plan } from './team.ts';
 import licenses from './licenses.txt?raw';
 import { boardHtml, type BoardModel, type BoardState } from './ui/board.ts';
@@ -591,11 +591,13 @@ function sounds(back: () => void) {
     return `<div class="row vol"><span class="lab">${n}</span><button class="btn" data-nav="${k}-"><span>－</span></button><i style="--v:${settings[k] * 100}%"></i><b>${Math.round(settings[k] * 10)}</b><button class="btn" data-nav="${k}+"><span>＋</span></button></div>`;
   };
   const rows = vol('vBgm', 'BGM') + vol('vFx', '効果音と歓声', () => sound.play('kick', 0.8)) + vol('vVoice', '実況の声', testVoice);
+  const talk = choice(h, 'vo', '実況の声の種類', settings.voice, [['genki', '元気な男性'], ['atsui', '熱血な男性'], ['shibui', '渋い男性'], ['onna', '元気な女性']], (v) => { settings.voice = v; saveSettings(); redo(); void sound.useVoice().then(testVoice); })
+    + choice(h, 'vs', '話す速さ', String(settings.vSpeed), [['0.87', 'ゆっくり'], ['1', 'ふつう'], ['1.15', '速い'], ['1.3', 'もっと速い']], (v) => { settings.vSpeed = Number(v); saveSettings(); redo(); prepare(); testVoice(); });
   h.file = () => openFile('', (x) => void sound.useBank(x).then(redo));
   h.lic = () => { sound.onStatus = () => {}; ui.show(`<section class="screen over"><h2>ライセンス</h2><div class="list lic">${esc(licenses)}</div><button class="btn primary" data-nav="b"><span>もどる</span></button></section>`, { b: redo }, redo); };
   h.inner = () => { sound.notice = ''; void sound.useBank(null).then(redo); };
   const info = () => [sound.notice, sound.status].filter(Boolean).join('　');
-  ui.show(`<section class="screen over comp"><div class="head"><h2>音の設定</h2><span class="grow"></span><button class="btn" data-nav="lic"><span>ライセンス</span></button><button class="btn primary" data-nav="back"><span>もどる</span></button></div><div class="list body conf fields snd">${rows}
+  ui.show(`<section class="screen over comp"><div class="head"><h2>音の設定</h2><span class="grow"></span><button class="btn" data-nav="lic"><span>ライセンス</span></button><button class="btn primary" data-nav="back"><span>もどる</span></button></div><div class="list body conf fields snd">${rows}${talk}
     <div class="row"><span class="lab">BGMの音色</span><span class="bank">${settings.bankName ? esc(settings.bankName) : '内蔵の音'}</span><button class="btn" data-nav="file"><span>SF2・SF3を読み込む</span></button><button class="btn" data-nav="inner" ${settings.bankName ? '' : 'disabled'}><span>内蔵に戻す</span></button></div>
     <p>読み込んだファイルは、この端末の中だけに保存します。大きいファイルは準備に時間がかかります。</p><p data-status>${esc(info())}</p></div></section>`, h, h.back, document.querySelector('.snd') ? undefined : 'back');
   sound.onStatus = () => { const e = document.querySelector('[data-status]'); if (e) e.textContent = info(); };

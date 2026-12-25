@@ -123,6 +123,7 @@ Node.js 22.18 以上と、WebGL 2 が使えるブラウザが必要です。
 
 - ブラウザの決まりで、最初に画面へ触れるかキーを押すまで音は出ません。iPhoneでは、消音モードだと音が出ないことがあります
 - 実況の声は、ゲームに入っている音声（AIで作った合成音声）を鳴らします（端末の読み上げ機能は使いません）。ゴール、シュート、セーブ、スローイン、コーナーキック、オフサイド、アディショナルタイムなどを話します。読み間違いを避けるため、選手名とクラブ名は話さず、代表チームの国名だけを話します
+- 実況の声は、「音の設定」で、元気な男性・熱血な男性・渋い男性・元気な女性の4種類から選べます。話す速さも4段階で変えられます（声の高さは変わりません）
 - BGMは裏で計算して作るため、起動してから鳴り始めるまで少し時間がかかります
 
 ### 段階4でできること
@@ -218,7 +219,7 @@ node scripts/make-body.ts <フォルダ>  # 選手の体を作り直す
 | Fluid (R3) General MIDI SoundFont（Frank Wen 作、[Ubuntuの配布元](https://packages.ubuntu.com/noble/fluid-soundfont-gm)） | BGMの音色。`odyssey.sf3` は、使う音色だけを抜き出して圧縮したもの | MIT License |
 | [flag-icons](https://github.com/lipis/flag-icons) 7.10.0 | 48か国の国旗。細かい絵の旗は小さな画像に変換 | MIT License |
 | [openfootball/worldcup.json](https://github.com/openfootball/worldcup.json) | 47か国の代表メンバーを調べた元の資料。選手名は少し変え、能力値はこのゲーム用に付けたもの | CC0 |
-| [Supertonic 3](https://github.com/supertone-inc/supertonic)（Supertone Inc.、AIの音声合成）の男性の声 | 実況の声（`src/audio/assets/voice.mp3`）。`scripts/make-voice.py` で文章を読ませ、文字起こし（Whisper）で正しく聞き取れたものだけを使う。モデルはゲームに入れていない | モデルは OpenRAIL-M。合成音声であることを明記して使用 |
+| [Supertonic 3](https://github.com/supertone-inc/supertonic)（Supertone Inc.、AIの音声合成）の声4種類 | 実況の声（`src/audio/assets/voice-*.mp3`）。`scripts/make-voice.py` で文章を読ませ、文字起こし（Whisper）で正しく聞き取れたものだけを使う。モデルはゲームに入れていない | モデルは OpenRAIL-M。合成音声であることを明記して使用 |
 | [MakeHuman](https://github.com/makehumancommunity/makehuman) の人体モデル（基本の形・変形・骨組み） | 選手の体。服・髪・靴はこのゲーム用に体の表面から作った。MakeHumanのプログラムは使っていない | CC0 1.0 |
 
 全文と著作権の表示は [`src/licenses.txt`](src/licenses.txt) にあります。ゲームの「設定」→「音の設定」→「ライセンス」でも開けます。

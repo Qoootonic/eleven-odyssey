@@ -1,13 +1,40 @@
 import type { Match } from '../sim/match.ts';
 import type { MatchEvent } from '../sim/types.ts';
-import { settings } from '../settings.ts';
-import { CLIPS } from './voice.clips.ts';
+import { settings, type VoiceId } from '../settings.ts';
+import { stretch } from './stretch.ts';
+import { CLIPS as ALL } from './voice.clips.ts';
+
+/** 言葉の種類は、どの声でも同じ */
+const CLIPS = ALL.shibui;
 
 /** 録音済みの言葉をつないで実況する（scripts/make-voice.py で作る）。効果音と同じ仕組みで鳴らすので、端末の読み上げ機能がなくても声が出る。
  *  選手名とクラブ名は読み間違えるので話さず、代表チームの国名と出来事だけを話す */
 let ctx: AudioContext | null = null, out: GainNode | null = null, buf: AudioBuffer | null = null;
 let now: AudioBufferSourceNode[] = [], until = 0, rank = 0;
-export function setVoice(c: AudioContext, o: GainNode, b: AudioBuffer) { ctx = c; out = o; buf = b; }
+let who: VoiceId = 'genki';
+const made = new Map<string, AudioBuffer>();
+export function setVoice(c: AudioContext, o: GainNode, b: AudioBuffer, id: VoiceId) { hush(); ctx = c; out = o; buf = b; who = id; made.clear(); prepare(); }
+/** 速さを変えている時は、試合中に引っかからないよう、手の空いた時に少しずつ作っておく */
+let round = 0;
+export function prepare() {
+  const n = ++round, l = Object.keys(CLIPS), sp = settings.vSpeed;
+  for (const k of made.keys()) if (!k.endsWith(`/${sp}`)) made.delete(k);
+  if (sp === 1) return;
+  const next = () => { const k = l.shift(); if (!k || n !== round) return; word(k); setTimeout(next, 60); };
+  setTimeout(next, 1500);
+}
+/** 言葉を1つ、設定の速さで取り出す */
+function word(w: string): AudioBuffer | null {
+  const p = ALL[who][w], key = `${w}/${settings.vSpeed}`;
+  if (!p || !buf || !ctx) return null;
+  let b = made.get(key);
+  if (!b) {
+    const sr = buf.sampleRate, d = stretch(buf.getChannelData(0).subarray(Math.floor(p[0] * sr), Math.ceil((p[0] + p[1] + 0.06) * sr)), sr, settings.vSpeed);
+    b = ctx.createBuffer(1, d.length, sr); b.copyToChannel(d, 0);
+    made.set(key, b);
+  }
+  return b;
+}
 export const hush = () => { for (const s of now) try { s.stop(); } catch { /* もう止まっている */ } now = []; until = 0; };
 const any = (...l: string[]) => l[Math.floor(Math.random() * l.length)];
 
@@ -18,10 +45,10 @@ function speak(words: string[], p: number) {
   if (t < until && p <= rank) return;
   hush();
   for (const w of words) {
-    const c = CLIPS[w];
-    if (!c) continue;
-    const s = ctx.createBufferSource(); s.buffer = buf; s.connect(out); s.start(t, c[0], c[1] + 0.05);
-    now.push(s); t += c[1] + 0.14;
+    const b = word(w);
+    if (!b) continue;
+    const s = ctx.createBufferSource(); s.buffer = b; s.connect(out); s.start(t);
+    now.push(s); t += b.duration + 0.08 / settings.vSpeed;
   }
   until = t; rank = p;
 }

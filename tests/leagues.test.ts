@@ -5,7 +5,7 @@ import { autoResult, newLeague } from '../src/modes/cup.ts';
 import { newCareer, nextStage } from '../src/modes/career.ts';
 import { validPlan } from '../src/team.ts';
 import { Rng } from '../src/sim/util.ts';
-import { netClash } from '../src/ui/clash.ts';
+import { apart, NEAR, pickKits } from '../src/ui/clash.ts';
 
 describe('各国のリーグ', () => {
   it('リーグごとのチーム数が合い、どのチームも試合に出られる', () => {
@@ -24,8 +24,18 @@ describe('各国のリーグ', () => {
       expect(t.kit.shirt + (t.kit.sub ?? ''), t.name).not.toBe(t.away.shirt + (t.away.sub ?? ''));
     }
   });
-  it('どの組み合わせでも、着替えれば色が近すぎない', () => {
-    for (const l of LEAGUES) for (const a of l.teams) for (const b of l.teams) if (a !== b && netClash(a, b)) expect(netClash(a, { ...b, kit: b.away, away: b.kit }) && netClash(a, b), `${a.name} ${b.name}`).toBe(false);
+  it('どの組み合わせでも、似た色の服どうしにならない', () => {
+    const all = ALL, bad: string[] = [];
+    for (const a of all) for (const b of all) if (a !== b) {
+      const [x, y] = pickKits(a, b), d = apart(x ? a.away : a.kit, y ? b.away : b.kit);
+      if (d < NEAR) bad.push(`${a.name}-${b.name} ${d.toFixed(2)}`);
+      if (apart(a.kit, b.kit) >= NEAR && (x || y)) throw new Error(`${a.name}と${b.name}は着替えなくてよい`);
+    }
+    expect(bad).toEqual([]);
+  });
+  it('自分で選んだ服は変えず、相手が合わせる', () => {
+    const l = LEAGUES[4].teams, a = l[1], b = l[15];
+    expect(pickKits(a, b, [true])[0]).toBe(true); expect(pickKits(a, b, [false, false])).toEqual([false, false]); expect(pickKits(a, b)).toEqual([false, true]);
   });
   it('リーグ戦とマイ選手が、そのリーグの顔ぶれで進む', () => {
     for (const l of LEAGUES) { const c = newLeague(l.teams[0].id, l.teams.map((t) => t.id), 2, 5, 'normal', 1); expect(c.fx.length).toBe(l.teams.length * (l.teams.length - 1)); }

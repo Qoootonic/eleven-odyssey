@@ -7,6 +7,7 @@ import numpy as np, pyopenjtalk
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = 24000
+PACE = 0.84  # 全体の話す速さ。小さいほどゆっくり
 # 名前: (読ませる文, 速さ, 声の高さ（半音）)。読み間違いを避けるため、かなで書いた所がある
 L = {
     'goal': ('ゴーーーーーーーーーール！', 0.72, 6), 'goal2': ('ゴール！ゴール！ゴーーーーーーール！', 0.9, 6), 'goal3': ('決まったー！ゴーーーーーーール！', 0.9, 6),
@@ -26,7 +27,7 @@ for i, name in teams: L[f't:{i}'] = (name.replace('・', '') + '、', 1.1, 3)
 
 parts, at, pos = [], {}, 0
 for k, (text, speed, tone) in L.items():
-    x, sr = pyopenjtalk.tts(text, speed=speed, half_tone=tone)
+    x, sr = pyopenjtalk.tts(text, speed=speed if k.startswith('goal') else speed * PACE, half_tone=tone)
     print(k, pyopenjtalk.g2p(text, kana=True), f'{len(x) / sr:.2f}s')
     x = np.asarray(x, dtype=np.float64) / 32768
     e = np.abs(x) > 0.012 * np.abs(x).max()

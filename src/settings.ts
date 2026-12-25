@@ -1,6 +1,6 @@
 /** 端末ごとの設定。保存できない環境では、その場限りで動く */
 export type Quality = 'auto' | 'low' | 'mid' | 'high';
-export type TouchMode = 'puni' | 'pad';
+export type TouchMode = 'puni' | 'pad' | 'flick';
 export type SkillId = 'easy' | 'normal' | 'hard';
 export type GroupId = 'stick' | 'btns' | 'dash';
 export type VoiceId = 'genki' | 'atsui' | 'shibui' | 'onna';

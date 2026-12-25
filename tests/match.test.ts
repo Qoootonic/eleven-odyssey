@@ -299,3 +299,40 @@ describe('ヘディングダッシュ', () => {
     expect(lost).toBeGreaterThan(20);
   });
 });
+
+describe('はじく操作の蹴り分けと守備', () => {
+  /** 敵陣で1対1。押したままはじいて離すまでを再現する */
+  const kick = (btn: 'shoot' | 'pass' | 'through', mod: 0 | 1 | 2 | 3, seed = 3) => {
+    const m = new Match({ teams: [TEAMS[0], TEAMS[1]], halfMinutes: 5, humans: [true, false], seed });
+    m.phase = 'play'; m.restart = m.next = null; m.pass = null;
+    const p = m.p[10];
+    Object.assign(p, { x: HL - 22, z: 0, vx: 0, vz: 0, face: 0, cool: 0, grace: 5 });
+    Object.assign(m.ball, { x: p.x + 0.6, z: 0, y: 0, vx: 0, vy: 0, vz: 0, owner: 10, held: false }); m.poss = 0; m.ctrl[0].cur = 10;
+    let top = 0, v = 0, bend = 0, kind = '';
+    for (let i = 0; i < 60; i++) {
+      const q = emptyPad(); q.mx = 1;
+      if (i < 8) { q[btn] = true; if (mod && i > 3) q.mod = mod; }
+      m.step([q, null]);
+      if (m.ball.owner < 0) { top = Math.max(top, m.ball.y); v = Math.max(v, Math.hypot(m.ball.vx, m.ball.vz)); bend = Math.max(bend, Math.abs(m.ball.az)); kind ||= (m.pass as { kind: string } | null)?.kind ?? ''; }
+    }
+    return { top, v, bend, kind };
+  };
+  it('シュートは、上でループ、下で巻き、横で強くなる', () => {
+    const [n, up, down, side] = ([0, 1, 2, 3] as const).map((k) => kick('shoot', k));
+    expect(up.top).toBeGreaterThan(2.6); expect(up.v).toBeLessThan(n.v);
+    expect(down.bend).toBeGreaterThan(n.bend * 1.5);
+    expect(side.v).toBeGreaterThan(n.v + 4);
+  });
+  it('パスを上下にはじくと浮き球、スルーも浮き球になる', () => {
+    expect(kick('pass', 0).kind).toBe('pass'); expect(kick('pass', 1).kind).toBe('long'); expect(kick('pass', 3).kind).toBe('pass');
+    expect(kick('through', 1).top).toBeGreaterThan(1);
+  });
+  it('切替は、はじいた向きの味方へ移る', () => {
+    const m = new Match({ teams: [TEAMS[0], TEAMS[1]], halfMinutes: 5, humans: [true, false], seed: 1 });
+    const c = m.p[5]; m.ctrl[0].cur = 5;
+    Object.assign(m.p[7], { x: c.x + 1, z: c.z + 12 });
+    for (const q of m.mates(0)) if (q !== c && q !== m.p[7]) q.z = Math.min(q.z, c.z - 3);
+    m.switchPlayer(0, { ...emptyPad(), mz: 1, mod: 1 });
+    expect(m.ctrl[0].cur).toBe(7);
+  });
+});

@@ -15,13 +15,15 @@ const HEAD = 34;
 const BITS = ['dash', 'pass', 'shoot', 'through', 'long', 'head'] as const;
 
 export function pack(p: Pad): number {
-  const b = BITS.reduce((a, k, i) => a | (p[k] ? 1 << i : 0), 0);
+  const b = BITS.reduce((a, k, i) => a | (p[k] ? 1 << i : 0), 0) | ((p.mod ?? 0) << 6);
   return (((Math.round(clamp(p.mx, -1, 1) * 100) & 255) << 24) | ((Math.round(clamp(p.mz, -1, 1) * 100) & 255) << 16) | (b << 8) | (p.power === undefined ? 255 : Math.round(clamp(p.power, 0, 1) * 200))) >>> 0;
 }
 export function unpack(v: number): Pad {
   const p = emptyPad(), pw = v & 255;
   p.mx = clamp((v >> 24) / 100, -1, 1); p.mz = clamp(((v << 8) >> 24) / 100, -1, 1);
   BITS.forEach((k, i) => { p[k] = !!((v >> (8 + i)) & 1); });
+  const mod = (v >> 14) & 3;
+  if (mod) p.mod = mod as 1 | 2 | 3;
   if (pw !== 255) p.power = Math.min(1, pw / 200);
   return p;
 }

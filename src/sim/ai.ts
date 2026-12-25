@@ -88,7 +88,8 @@ export function aiTeam(m: Match, t: TeamId) {
       // プレスの強さ：弱いと敵陣では待ち構え、強いと2人目も敵陣から奪いに行く
       const pz = ts.tactics.press;
       if (own && p.id === ts.chaser && !(pz < 0 && b.x * d > 18)) { press(m, p, own); continue; }
-      if (own && pz > 0 && p.id === ts.cover && b.x * d > -8 && !m.isGK(own)) { press(m, p, own); continue; }
+      const call = human >= 0 && m.ctrl[t].prev.long && m.ctrl[t].prev.mod === 1; // 人が味方も呼んでいる
+      if (own && p.id === ts.cover && (call || (pz > 0 && b.x * d > -8)) && !m.isGK(own)) { press(m, p, own); continue; }
       if (own && p.id === ts.cover) {
         const gx = -HL * d, D = hyp(gx - b.x, b.z) || 1, k = Math.min(5.5, D * 0.5) / D;
         p.tx = b.x + (gx - b.x) * k + own.vx * 0.3; p.tz = b.z - b.z * k + own.vz * 0.3;

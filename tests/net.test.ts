@@ -69,6 +69,7 @@ describe('オンライン対戦', () => {
   it('操作を小さくまとめて元に戻せる', () => {
     const p = { ...emptyPad(), mx: -0.71, mz: 1, dash: true, head: true, power: 0.35 };
     expect(unpack(pack(p))).toEqual({ ...p });
+    expect(unpack(pack({ ...emptyPad(), long: true, mod: 3 }))).toMatchObject({ long: true, mod: 3 });
     expect(unpack(pack(emptyPad()))).toEqual({ ...emptyPad(), head: false });
   });
   it('遅れや取りこぼしのある回線でも、2台の試合が最後まで同じ', () => {

@@ -23,10 +23,15 @@ export function keeperStep(m: Match, g: Player) {
     if (t > 0 && t < 1.6) {
       const zc = b.z + b.vz * t + 0.5 * b.az * t * t, yc = Math.max(0, b.y + b.vy * t - 6.25 * t * t);
       const tg = ((b.x - gx) * d) / v, zg = b.z + b.vz * tg + 0.5 * b.az * tg * tg;
+      // 頭の上を越える球は、落ちる所まで下がって待つ
+      if (b.shotBy >= 0 && !b.sup && yc > 2.5 && (g.x - gx) * d > 1 && Math.abs(zg) < GOAL_HW + 0.6 && b.y + b.vy * tg - 6.25 * tg * tg < GOAL_H + 0.4) {
+        g.tx = gx + d * 0.4; g.tz = clamp(zg, -3, 3); g.sprint = true; g.react = -1;
+        return;
+      }
       if (Math.abs(zg) < GOAL_HW + 1.3 && yc < 3.4) {
         const a = m.attr(g, 'def'), sk = human ? 0.02 : m.teams[g.team].skill.react;
         if (g.react < 0) {
-          g.react = 0.2 - 0.09 * a + sk + m.rng.range(0, 0.07);
+          g.react = 0.2 - 0.09 * a + sk + m.rng.range(0, 0.07) + (!b.sup && Math.abs(b.az) > 9 ? 0.08 : 0); // 大きく曲がる球は読みにくい
           if (g.think === -9) { // PK：読みで飛ぶ
             g.think = 0; g.react = 0.05;
             const pad = c.prev;

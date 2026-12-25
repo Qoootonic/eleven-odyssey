@@ -316,7 +316,7 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 /* 顔を作る */
 .fc { flex: 1; min-height: 0; width: 100%; display: grid; grid-template-columns: minmax(0, .62fr) minmax(0, 1fr); gap: 18px; align-items: center; } .fc-img { height: 100%; min-height: 0; display: flex; align-items: flex-end; justify-content: center; background: linear-gradient(rgb(255 255 255 / .22), rgb(255 255 255 / .06)); } .fc-img img { max-width: 100%; max-height: 100%; }
 .fc-set { display: grid; gap: 8px; min-height: 0; max-height: 100%; overflow: auto; padding: 4px; } .fc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; } .fc-grid .btn { min-width: 0; min-height: 44px; justify-content: space-between; } .fc-grid .btn span { font-size: 14px; } .fc-grid .btn b { font-size: 15px; white-space: nowrap; } .facer .row { gap: 8px; flex-wrap: nowrap; } .facer .lab2 { width: 4em; flex: none; }
-@container (max-height: 480px) { .fc-set { gap: 6px; } .fc-grid { gap: 6px 14px; } }
+@container (max-height: 480px) { .fc-set { gap: 6px; } .fc-grid { gap: 5px 10px; grid-template-columns: repeat(3, 1fr); } .fc-grid .btn { flex-direction: column; justify-content: center; align-items: center; gap: 1px; padding-block: 3px; line-height: 1.15; white-space: nowrap; } }
 
 /* チャレンジ */
 .chals.body { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 8px 16px; align-content: start; padding: 4px 12px; }

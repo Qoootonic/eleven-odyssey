@@ -21,11 +21,11 @@ export function synth(name: Sfx, rate: number): Float32Array<ArrayBuffer>[] {
     return e * (0.55 + 0.35 * trill) * (Math.sin(TAU * 2750 * u + 0.9 * trill) * 0.5 + Math.sin(TAU * 3080 * u - 0.7 * trill) * 0.3 + rnd() * 0.07);
   };
   switch (name) {
-    // スマホの小さなスピーカーは低い音がほとんど出ないので、200〜2000Hzに芯を置く
-    case 'kick': { const b = band(1300, 0.9); return [make(0.17, (t) => Math.sin(TAU * 210 * t + 5 * (1 - Math.exp(-t * 60))) * Math.exp(-t * 26) * 0.7 + Math.sin(TAU * 470 * t) * Math.exp(-t * 48) * 0.4 + b(rnd()) * Math.exp(-t * 75) * 1.5)]; }
-    case 'shot': { const b = band(1000, 0.7), c = band(2600, 0.9); return [make(0.32, (t) => Math.tanh(Math.sin(TAU * 150 * t + 9 * (1 - Math.exp(-t * 40))) * Math.exp(-t * 14) * 0.75 + Math.sin(TAU * 390 * t) * Math.exp(-t * 26) * 0.4 + b(rnd()) * Math.exp(-t * 34) * 1.3 + c(rnd()) * Math.exp(-t * 90) * 1.2))]; }
-    case 'trap': { const b = band(800, 1); return [make(0.09, (t) => Math.sin(TAU * 260 * t) * Math.exp(-t * 60) * 0.45 + b(rnd()) * Math.exp(-t * 90) * 0.8)]; }
-    case 'bounce': { const b = band(600, 1); return [make(0.14, (t) => Math.sin(TAU * 230 * t + 3 * (1 - Math.exp(-t * 50))) * Math.exp(-t * 34) * 0.6 + Math.sin(TAU * 520 * t) * Math.exp(-t * 45) * 0.35 + b(rnd()) * Math.exp(-t * 60) * 0.7)]; }
+    // 革のボールを蹴る「ボッ」という鈍い音。低い音が出ないスマホでも聞こえるよう、ひずみで300〜600Hzの倍音を足す
+    case 'kick': { const b = band(330, 1), c = band(330, 1), d = band(620, 0.9), e = band(620, 0.9); return [make(0.19, (t) => { const x = rnd(); return Math.min(1, t / 0.002) * Math.tanh((Math.sin(TAU * (130 * t + 2.2 * (1 - Math.exp(-t * 50)))) * Math.exp(-t * 32) * 0.7 + c(b(x)) * Math.exp(-t * 34) * 5.5 + e(d(x)) * Math.exp(-t * 70) * 1.3) * 1.2) * 0.9; })]; }
+    case 'shot': { const b = band(300, 0.9), c = band(300, 0.9), d = band(680, 0.8), e = band(680, 0.8); return [make(0.34, (t) => { const x = rnd(); return Math.min(1, t / 0.002) * Math.tanh((Math.sin(TAU * (100 * t + 3.2 * (1 - Math.exp(-t * 42)))) * Math.exp(-t * 24) * 0.45 + c(b(x)) * Math.exp(-t * 19) * 7 + e(d(x)) * Math.exp(-t * 48) * 2.4) * 1.4) * 0.95; })]; }
+    case 'trap': { const b = band(360, 0.9), c = band(360, 0.9); return [make(0.11, (t) => Math.min(1, t / 0.002) * (Math.sin(TAU * (150 * t + 0.8 * (1 - Math.exp(-t * 60)))) * Math.exp(-t * 60) * 0.3 + c(b(rnd())) * Math.exp(-t * 58) * 3))]; }
+    case 'bounce': { const b = band(400, 0.9); return [make(0.16, (t) => Math.min(1, t / 0.0015) * (Math.sin(TAU * (170 * t + 1.6 * (1 - Math.exp(-t * 50)))) * Math.exp(-t * 36) * 0.5 + Math.sin(TAU * 330 * t) * Math.exp(-t * 45) * 0.25 + b(rnd()) * Math.exp(-t * 45) * 1.6))]; }
     case 'slide': { const b = band(2100, 0.6); return [make(0.5, (t) => b(rnd()) * Math.min(1, t / 0.04) * Math.exp(-t * 6.5) * (0.75 + 0.25 * Math.sin(t * 130)))]; }
     case 'dash': { const b = band(1100, 1.2), c = band(2500, 1.2); return [make(0.32, (t) => { const u = t / 0.32; return (b(rnd()) * (1 - u) + c(rnd()) * u) * Math.sin(Math.PI * u) ** 2 * 1.3; })]; }
     case 'tackle': { const b = band(520, 0.8); return [make(0.2, (t) => b(rnd()) * Math.exp(-t * 28) * 1.7 + Math.sin(TAU * 190 * t) * Math.exp(-t * 30) * 0.5)]; }
@@ -41,7 +41,11 @@ export function synth(name: Sfx, rate: number): Float32Array<ArrayBuffer>[] {
     case 'whistleLong': return [make(0.95, blow(0.9))];
     case 'whistleEnd': { const a = blow(0.3), b = blow(0.3, 0.42), c = blow(1.05, 0.84); return [make(1.95, (t) => a(t) + b(t) + c(t))]; }
     case 'post': return [make(0.9, (t) => [523, 1187, 1841, 2963].reduce((s, f, i) => s + Math.sin(TAU * f * t) * Math.exp(-t * (6 + i * 4)) * (0.4 / (i + 1)), 0) + rnd() * Math.exp(-t * 160) * 0.4)];
-    case 'net': { const b = band(2900, 0.6), c = band(700, 0.8); return [make(0.7, (t) => b(rnd()) * Math.min(1, t / 0.015) * Math.exp(-t * 6.5) * (0.7 + 0.3 * Math.sin(t * 95)) * 1.1 + c(rnd()) * Math.exp(-t * 22) * 1.3)]; }
+    case 'net': { // 「バサッ」と受け止め、網がこすれて揺れ戻る
+      const a = band(520, 0.6), b = band(1500, 0.5), c = band(3200, 0.7);
+      return [make(1.15, (t) => { const sway = Math.max(0, Math.sin(TAU * 2.6 * (t - 0.02))) * Math.exp(-t * 3.2), rope = 0.6 + 0.4 * Math.sin(TAU * (34 + 14 * Math.sin(t * 21)) * t), x = rnd(), up = Math.min(1, t / 0.012);
+        return Math.tanh(up * (Math.sin(TAU * (68 * t + 1.2 * (1 - Math.exp(-t * 30)))) * Math.exp(-t * 20) * 0.45 + a(x) * Math.exp(-t * 15) * 2.4 + b(x) * (Math.exp(-t * 11) * 1.2 + sway * 0.35) * rope + c(x) * (Math.exp(-t * 16) * 0.5 + sway * 0.22) * rope)); })];
+    }
     case 'save': { const b = band(430, 1); return [make(0.2, (t) => b(rnd()) * Math.exp(-t * 32) * 2.4 + Math.sin(TAU * 120 * t) * Math.exp(-t * 32) * 0.5)]; }
     case 'tick': return [make(0.035, (t) => Math.sin(TAU * 1250 * t) * Math.exp(-t * 130) * 0.5)];
     case 'ok': return [make(0.14, (t) => (Math.sin(TAU * 784 * t) * Math.exp(-t * 30) + (t > 0.045 ? Math.sin(TAU * 1175 * t) * Math.exp(-(t - 0.045) * 30) : 0)) * 0.4)];

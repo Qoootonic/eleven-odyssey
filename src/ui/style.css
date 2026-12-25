@@ -134,13 +134,15 @@ kbd { font: inherit; font-weight: 900; display: inline-block; min-width: 24px; p
 .banner b { display: block; font-size: clamp(24px, 3.4cqw, 42px); font-weight: 900; line-height: 1.15; }
 .banner span { font-size: 15px; }
 .banner.goal > div { background: var(--hot); padding: 10px 80px; }
-.banner.goal b { font: italic 900 clamp(60px, 12cqw, 150px)/1 "Arial Black", sans-serif; color: var(--sun); text-shadow: 0 6px 0 rgb(0 0 0 / .3); }
+.banner.goal b { font: italic 900 clamp(44px, 10.5cqw, 132px)/1 "Arial Black", sans-serif; color: var(--sun); text-shadow: 0 6px 0 rgb(0 0 0 / .3); }
+.banner.goal b { white-space: nowrap; } .banner.goal { z-index: 3; } .banner.goal i { display: inline-block; animation: bgo .3s cubic-bezier(.2, 1.6, .5, 1) calc(var(--i) * 90ms) both; } @keyframes bgo { from { opacity: 0; transform: translateY(40%) scale(1.7); } }
+.banner.mini > div { padding: 4px 28px; } .banner.mini b { font-size: clamp(18px, 2.4cqw, 30px); } .banner.mini span { font-size: 12px; }
 .banner.goal span { font-size: clamp(18px, 2.4cqw, 28px); font-weight: 900; }
 .banner.yellow > div { background: #f7d21c; color: #221c00; }
 .banner.red > div { background: #d6201f; }
 @keyframes bin { from { transform: skewX(-8deg) translateX(-70px) scaleX(.6); opacity: 0; } }
 @container (max-width: 760px) { .two { grid-template-columns: minmax(0, 1fr); } .list { max-height: 34cqh; } .help { display: none; } .bug { font-size: 15px; height: 34px; } }
-@media (prefers-reduced-motion: reduce) { .banner > div { animation: none; } .btn { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .banner > div, .banner.goal i { animation: none; } .btn { transition: none; } }
 body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 
 /* 会場選び：後ろに実際の会場が見える */
@@ -182,7 +184,7 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
   .list { max-height: 58cqh; } .list .btn { font-size: 14px; white-space: nowrap; } .list .btn .keys { font-size: 12px; } .score b { font-size: 44px; } .stats { gap: 0; } .stats div { font-size: 14px; } .panel { gap: 6px; }
   .venue-pick { gap: 6px; padding: 8px max(20px, var(--sr)) max(8px, var(--sb)) max(20px, var(--sl)); } .venue-pick .row { gap: 6px 12px; flex-wrap: nowrap; } .venue-pick .btn { min-width: 0; padding: 5px 12px; font-size: 13px; white-space: nowrap; }
   .venue > div:first-child { margin-top: 10px; padding: 4px 26px 6px 28px; }
-  .banner { top: 20%; } .banner.goal b { font-size: 76px; }
+  .banner { top: 20%; } .banner.goal b { font-size: clamp(44px, 10.5cqw, 76px); }
   .bug { height: 34px; font-size: 16px; }
 }
 .conf p { margin: 0; font-size: 14px; } .lab { min-width: 120px; }

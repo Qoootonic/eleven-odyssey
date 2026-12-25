@@ -32,7 +32,7 @@ import type { Pad, TeamData, Tactics, TeamId, Weather } from './sim/types.ts';
 import { Rng } from './sim/util.ts';
 import { FORMATIONS } from './sim/formations.ts';
 import { sound } from './audio/audio.ts';
-import { announceStart, hasVoice, testVoice } from './audio/voice.ts';
+import { announceStart, testVoice } from './audio/voice.ts';
 import { bestLineup, changeFormation, planOf, setPlan, teamFor, type Plan } from './team.ts';
 import licenses from './licenses.txt?raw';
 import { boardHtml, type BoardModel, type BoardState } from './ui/board.ts';
@@ -595,7 +595,7 @@ function sounds(back: () => void) {
   h.lic = () => { sound.onStatus = () => {}; ui.show(`<section class="screen over"><h2>ライセンス</h2><div class="list lic">${esc(licenses)}</div><button class="btn primary" data-nav="b"><span>もどる</span></button></section>`, { b: redo }, redo); };
   h.inner = () => { sound.notice = ''; void sound.useBank(null).then(redo); };
   const info = () => [sound.notice, sound.status].filter(Boolean).join('　');
-  ui.show(`<section class="screen over comp"><div class="head"><h2>音の設定</h2><span class="grow"></span><button class="btn" data-nav="lic"><span>ライセンス</span></button><button class="btn primary" data-nav="back"><span>もどる</span></button></div><div class="list body conf fields snd">${rows}${hasVoice() ? '' : '<p>この端末には日本語の読み上げが入っていないため、実況の声は出ません。</p>'}
+  ui.show(`<section class="screen over comp"><div class="head"><h2>音の設定</h2><span class="grow"></span><button class="btn" data-nav="lic"><span>ライセンス</span></button><button class="btn primary" data-nav="back"><span>もどる</span></button></div><div class="list body conf fields snd">${rows}
     <div class="row"><span class="lab">BGMの音色</span><span class="bank">${settings.bankName ? esc(settings.bankName) : '内蔵の音'}</span><button class="btn" data-nav="file"><span>SF2・SF3を読み込む</span></button><button class="btn" data-nav="inner" ${settings.bankName ? '' : 'disabled'}><span>内蔵に戻す</span></button></div>
     <p>読み込んだファイルは、この端末の中だけに保存します。大きいファイルは準備に時間がかかります。</p><p data-status>${esc(info())}</p></div></section>`, h, h.back, document.querySelector('.snd') ? undefined : 'back');
   sound.onStatus = () => { const e = document.querySelector('[data-status]'); if (e) e.textContent = info(); };
@@ -631,6 +631,8 @@ const rec = new Recorder();
 let queue: Clip[] = [], after: () => void = () => {}, cue: { t: number; f: () => void } | null = null, camNo = 0;
 /** 必殺シュートの後、得点にならなければ「惜しい場面」として残す */
 let chance: { t: number; title: string; note: string } | null = null;
+/** 試合の進む速さ。画質やモードによらず全員同じ。1より小さいほどゆっくり */
+const PACE = 0.97;
 let shownGoal = 0, slow = 0;
 const wipe = (f: () => void) => { hud.event({ type: 'wipe' }, match); cue = { t: 0.25, f }; };
 function play(l: Clip[], then: () => void, before = 3) {
@@ -713,7 +715,7 @@ function netWait() {
 function netFrame(dt: number, now: number) {
   const g = net!, l = online.link;
   slow = 0;
-  acc = Math.min(0.25, acc + dt * g.ls.rate());
+  acc = Math.min(0.25, acc + dt * PACE * g.ls.rate());
   const read = () => (ui.open || g.paused ? emptyPad() : readPad());
   let moved = false;
   while (acc >= DT) {
@@ -867,7 +869,7 @@ function tick(now: number) {
   } else if (run) {
     if (coachEl.hidden === false) coachPad();
     slow -= dt;
-    acc += dt * (slow > 0 ? 0.45 : speed);
+    acc += dt * PACE * (slow > 0 ? 0.45 : speed);
     while (acc >= DT && !paused) {
       acc -= DT;
       const was = match.phase;

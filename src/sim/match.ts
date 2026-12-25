@@ -706,6 +706,7 @@ export class Match {
     const v = hyp(b.vx, b.vz);
     const near: { p: Player; d: number }[] = [];
     for (const p of this.p) {
+      if (b.shotBy >= 0 && this.offside.includes(p.id)) continue; // 味方のシュートは、オフサイドの位置の選手がよけて通す
       if (p.off || p.cool > 0 || (p.contact === b.kickId && v > 9) || !(p.st === 'run' || p.st === 'kick' || p.st === 'jump')) continue;
       // 1ステップの移動線分との距離
       const sx = b.x - b.ox, sz = b.z - b.oz, L = sx * sx + sz * sz;

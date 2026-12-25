@@ -8,9 +8,11 @@ import readyUrl from './assets/ready.mid?url';
 import halfUrl from './assets/half.mid?url';
 import winUrl from './assets/win.mid?url';
 import loseUrl from './assets/lose.mid?url';
+import voiceUrl from './assets/voice.mp3?url';
 import bankUrl from './assets/odyssey.sf3?url';
-import { announce, hush, unlockVoice } from './voice.ts';
+import { announce, hush, setVoice } from './voice.ts';
 import { loadBank, storeBank } from './bank.ts';
+import { netDepth } from '../sim/ball.ts';
 import { SFX, synth, type Sfx } from './sfx.ts';
 
 declare const __SW__: boolean;
@@ -67,11 +69,13 @@ export class Sound {
       this.ctx = c;
       this.volumes();
       void c.resume().catch(() => {});
-      unlockVoice();
+      this.voice = c.createGain(); this.voice.connect(out); this.volumes();
+      void load(voiceUrl).then((b) => c.decodeAudioData(b)).then((b) => setVoice(c, this.voice!, b)).catch(() => { /* 実況がなくても遊べる */ });
       this.makeFx();
       void this.pump();
     } catch { this.ctx = null; }
   }
+  private voice: GainNode | null = null;
   private makeFx() {
     // まとめて作ると一瞬止まるので、1つずつ
     const list: Sfx[] = [...SFX];
@@ -91,6 +95,7 @@ export class Sound {
     const t = this.ctx.currentTime;
     this.bgm.gain.setTargetAtTime(settings.vBgm ** 1.6 * 0.6 * this.duck, t, 0.15);
     this.fx.gain.setTargetAtTime(settings.vFx ** 1.6, t, 0.05);
+    this.voice?.gain.setTargetAtTime(settings.vVoice ** 1.6 * 1.5, t, 0.05);
     if (settings.vVoice === 0) hush();
     if (settings.vBgm > 0) void this.pump();
   }
@@ -100,7 +105,7 @@ export class Sound {
     if (c.currentTime - (this.lastFx.get(n) ?? -9) < gap) return;
     this.lastFx.set(n, c.currentTime);
     const s = c.createBufferSource(), g = c.createGain();
-    s.buffer = b; g.gain.value = vol; s.playbackRate.value = n === 'kick' || n === 'shot' || n === 'trap' || n === 'bounce' ? 0.94 + Math.random() * 0.12 : 1;
+    s.buffer = b; g.gain.value = vol; s.playbackRate.value = n === 'kick' || n === 'shot' || n === 'trap' || n === 'bounce' ? 0.92 + Math.random() * 0.12 : 1;
     s.connect(g); g.connect(this.fx); s.start();
   }
 
@@ -202,13 +207,15 @@ export class Sound {
     this.crowd += (v - this.crowd) * Math.min(1, dt * 1.6);
     if (Math.abs(this.crowdGain.gain.value - this.crowd) > 0.004) this.crowdGain.gain.value = this.crowd;
   }
-  private seen = { m: null as Match | null, owner: -1, vy: 0, slide: new Set<number>(), dash: false };
+  private seen = { m: null as Match | null, owner: -1, vy: 0, slide: new Set<number>(), dash: false, net: 0 };
   /** 試合の計算には手を加えず、選手とボールの動きを見て細かい音を足す */
   watch(m: Match | null, side: 0 | 1) {
     const s = this.seen;
     if (!m) { s.m = null; return; }
     const b = m.ball, slide = new Set(m.p.filter((p) => p.st === 'slide').map((p) => p.id));
     const me = m.p[m.ctrl[side].cur], dash = m.teams[side].human && !!me && me.sprint && Math.hypot(me.vx, me.vz) > 6.8;
+    const deep = netDepth(b), sp = Math.hypot(b.vx, b.vy, b.vz);
+    if (s.m === m && deep > 0 && s.net <= 0 && sp > 3) this.play('net', Math.min(1, 0.3 + sp * 0.035), 0.4); // 網に触れた瞬間に鳴らす
     if (s.m === m && m.phase === 'play') {
       if (b.owner !== s.owner && b.owner >= 0) {
         const p = m.p[b.owner], q = m.p[s.owner];
@@ -218,16 +225,16 @@ export class Sound {
       for (const id of slide) if (!s.slide.has(id)) this.play('slide', 0.6, 0.1);
       if (dash && !s.dash) this.play('dash', 0.35, 0.6);
     }
-    this.seen = { m, owner: b.owner, vy: b.vy, slide, dash };
+    this.seen = { m, owner: b.owner, vy: b.vy, slide, dash, net: deep };
   }
   event(e: MatchEvent, m: Match, side: 0 | 1 = 0) {
     switch (e.type) {
-      case 'kick': if (e.power >= 0.95) this.play('shot', 1); else if (e.power > 0) this.play('kick', 0.5 + e.power * 0.45); break;
+      case 'kick': if (e.power >= 0.95) this.play('shot', 1); else if (e.power > 0) this.play('kick', 0.7 + e.power * 0.4); break;
       case 'whistle': this.play(e.kind === 'full' ? 'whistleEnd' : e.kind === 'half' || e.kind === 'start' ? 'whistleLong' : 'whistle', e.kind === 'out' ? 0.22 : 0.4, 0.3); break;
       case 'goal': {
         // 自分の得点は合図と大歓声、相手の得点はため息。1台での2人対戦ではどちらも祝う
         const good = e.team === side || (m.teams[0].human && m.teams[1].human && !this.online);
-        this.play('net', 1); this.play('cheer', good ? 1 : 0.4, 1);
+        this.play('cheer', good ? 1 : 0.4, 1);
         if (good) this.play('fanfare', 0.5, 1); else this.play('groan', 0.9, 1);
         break;
       }

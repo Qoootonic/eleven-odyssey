@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Nets } from './net.ts';
-import { BOX_D, BOX_HW, CIRCLE, GOAL_H, GOAL_HW, HL, HW, SPOT } from '../sim/const.ts';
+import { BOX_D, BOX_HW, CIRCLE, GOAL_H, GOAL_HW, HL, HW, SPOT, NET_DEEP, NET_TOP } from '../sim/const.ts';
 
 function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
   const c = document.createElement('canvas');
@@ -188,6 +188,12 @@ function goals() {
     }
     const bar = new THREE.Mesh(new THREE.CylinderGeometry(r, r, GOAL_HW * 2 + 0.24, 12), white);
     bar.rotation.x = Math.PI / 2; bar.position.set(x, H, 0); bar.castShadow = true; g.add(bar);
+    for (const q of [-1, 1]) { // 奥の網を張る細い柱と、ひも
+      const z = q * (GOAL_HW + 0.5), X = s * (HL + NET_DEEP + 0.7), top = H + 0.12, gray = new THREE.MeshLambertMaterial({ color: '#5a6470' });
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, top, 6), gray); p.position.set(X, top / 2, z); g.add(p);
+      const a = new THREE.Vector3(s * (HL + NET_TOP), H, q * (GOAL_HW + 0.06)), b = new THREE.Vector3(X, top - 0.03, z), cord = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, a.distanceTo(b), 4), gray);
+      cord.position.copy(a).lerp(b, 0.5); cord.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize()); g.add(cord);
+    }
     for (const q of [-1, 1]) { // コーナーフラッグ
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.5, 6), white);
       pole.position.set(s * HL, 0.75, q * HW); g.add(pole);

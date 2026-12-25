@@ -19,9 +19,16 @@ const serviceWorker = (): Plugin => ({
 });
 // SINGLE=1 のときは確認用に1つのHTMLへまとめる（サービスワーカーなし）
 const single = !!process.env.SINGLE;
+/** 試合の計算と通信に関わる中身の版。オンライン対戦では、これが同じ端末同士だけが対戦できる */
+const netVersion = () => {
+  const h = createHash('sha256');
+  for (const d of ['src/sim', 'src/net', 'src/data/teams']) for (const f of readdirSync(d).sort()) h.update(readFileSync(`${d}/${f}`));
+  for (const f of ['src/data/clubs.ts', 'src/modes/pk.ts', 'src/ui/online.ts']) h.update(readFileSync(f));
+  return h.digest('hex').slice(0, 12);
+};
 export default defineConfig({
   base: './',
-  define: { __SW__: JSON.stringify(!single) },
+  define: { __SW__: JSON.stringify(!single), __NET__: JSON.stringify(netVersion()) },
   publicDir: single ? false : 'public',
   plugins: single ? [viteSingleFile(), { name: 'no-pwa', transformIndexHtml: (h) => h.replace(/<link rel="(manifest|apple-touch-icon)"[^>]*>\n/g, '') }] : [serviceWorker()],
   worker: { format: 'es' },

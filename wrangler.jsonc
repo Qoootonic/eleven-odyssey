@@ -2,6 +2,10 @@
   "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
   // Cloudflare の画面で作る Worker の名前と同じにする
   "name": "eleven-odyssey",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./dist" }
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  // オンライン対戦の部屋。無料プランで使える SQLite 版
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
 }

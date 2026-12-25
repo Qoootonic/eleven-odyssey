@@ -1,3 +1,4 @@
+import { cos, sin } from '../sim/dmath.ts';
 import { CIRCLE, DT, HL } from '../sim/const.ts';
 import { freeze, Match, thaw, type MatchOpts } from '../sim/match.ts';
 import type { Pad, TeamId } from '../sim/types.ts';
@@ -60,7 +61,7 @@ export class Shootout {
     for (const p of m.p) {
       if (p.off || p === gk || p.id === m.restart!.taker) continue;
       const a = (i++ / 20) * Math.PI * 2; // ほかの選手はセンターサークルで見守る
-      p.x = p.ox = p.tx = Math.cos(a) * (CIRCLE - 1.5); p.z = p.oz = p.tz = Math.sin(a) * (CIRCLE - 1.5);
+      p.x = p.ox = p.tx = cos(a) * (CIRCLE - 1.5); p.z = p.oz = p.tz = sin(a) * (CIRCLE - 1.5);
       p.face = 0;
     }
     this.flight = -1; this.done = false;

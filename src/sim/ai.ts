@@ -1,3 +1,4 @@
+import { atan2, cos, exp, pow, sin } from './dmath.ts';
 import { DT, HL, HW } from './const.ts';
 import type { Match } from './match.ts';
 import type { Player, TeamId } from './types.ts';
@@ -44,11 +45,11 @@ export function laneSafety(m: Match, team: TeamId, x0: number, z0: number, x1: n
 }
 const value = (m: Match, t: TeamId, x: number, z: number) => {
   const u = (x * m.dir[t] + HL) / (2 * HL);
-  return u ** 1.5 * 0.75 + Math.max(0, u - 0.7) * (1 - Math.abs(z) / HW) * 1.1;
+  return pow(u, 1.5) * 0.75 + Math.max(0, u - 0.7) * (1 - Math.abs(z) / HW) * 1.1;
 };
 const xg = (m: Match, t: TeamId, x: number, z: number) => {
   const gx = HL * m.dir[t], D = hyp(gx - x, z), ang = Math.abs(gx - x) / (D || 1);
-  return Math.exp(-Math.max(0, D - 7) / 9.5) * ang ** 1.2;
+  return exp(-Math.max(0, D - 7) / 9.5) * pow(ang, 1.2);
 };
 
 export function aiTeam(m: Match, t: TeamId) {
@@ -132,7 +133,7 @@ function press(m: Match, p: Player, o: Player) {
     p.think = 0.2;
     const box = m.inBox(p.team, b.x, b.z);
     if (D > 1.2 && D < 2.5 && !b.held && o.grace <= 0 && p.yellow === 0 && m.rng.next() < (box ? 0.012 : 0.05) * sk.press) {
-      m.slide(p, Math.atan2(b.z + o.vz * 0.18 - p.z, b.x + o.vx * 0.18 - p.x));
+      m.slide(p, atan2(b.z + o.vz * 0.18 - p.z, b.x + o.vx * 0.18 - p.x));
     }
   }
 }
@@ -213,7 +214,7 @@ function carrier(m: Match, p: Player) {
     // ドリブル
     let ba = 0, bs = -1e9, space = 0;
     for (let i = -4; i <= 4; i++) {
-      const a = (d > 0 ? 0 : Math.PI) + i * 0.42, cx = Math.cos(a), cz = Math.sin(a);
+      const a = (d > 0 ? 0 : Math.PI) + i * 0.42, cx = cos(a), cz = sin(a);
       let sp = 12;
       for (const q of m.p) if (q.team === o && !q.off) {
         const rx = q.x + q.vx * 0.25 - p.x, rz = q.z + q.vz * 0.25 - p.z, f = rx * cx + rz * cz, l = Math.abs(rx * cz - rz * cx);
@@ -226,7 +227,7 @@ function carrier(m: Match, p: Player) {
       if (sc > bs) (bs = sc), (ba = a), (space = sp);
     }
     opt(0.2 + 0.36 * (space / 12) - pr * 0.24 - (bx < -25 ? 0.18 : 0), () => {
-      p.tx = p.x + Math.cos(ba) * 5; p.tz = clamp(p.z + Math.sin(ba) * 5, -HW + 1, HW - 1);
+      p.tx = p.x + cos(ba) * 5; p.tz = clamp(p.z + sin(ba) * 5, -HW + 1, HW - 1);
       p.sprint = space > 5 || pr > 0.4;
     });
   }

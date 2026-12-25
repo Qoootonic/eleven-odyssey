@@ -13,7 +13,7 @@ export interface Mid { kind: 'match' | 'pk'; data: string; /** PK戦の前の試
 export type Tie = 'draw' | 'extra' | 'pk';
 export type CompId = 'cup' | 'league' | 'career';
 /** 遊び方：操作、監督、1人だけ操作、2人対戦、チャレンジ */
-export type Mode = 'play' | 'coach' | 'solo' | 'duo' | 'challenge';
+export type Mode = 'play' | 'coach' | 'solo' | 'duo' | 'challenge' | 'net';
 export type DayTime = 'day' | 'evening' | 'night';
 export interface Records {
   played: number; w: number; d: number; l: number; gf: number; ga: number; cups: number; leagues: number;

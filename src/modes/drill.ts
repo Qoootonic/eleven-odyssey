@@ -1,3 +1,4 @@
+import { cos } from '../sim/dmath.ts';
 import { TEAMS } from '../data/teams/index.ts';
 import { DT, HL } from '../sim/const.ts';
 import { Match, SKILLS } from '../sim/match.ts';
@@ -92,7 +93,7 @@ export class Drill {
       p.cool = p.grace = 0; p.run = 0; p.think = 0.4; p.offX = p.offZ = 0; p.stamina = 1; p.yellow = 0;
     }
     const o = m.p[d.ball];
-    b.x = b.ox = o.x + Math.cos(o.face) * 0.6; b.z = b.oz = o.z; b.y = b.oy = b.vx = b.vy = b.vz = b.ax = b.az = 0;
+    b.x = b.ox = o.x + cos(o.face) * 0.6; b.z = b.oz = o.z; b.y = b.oy = b.vx = b.vy = b.vz = b.ax = b.az = 0;
     b.owner = o.id; b.held = false; b.head = -1; b.shotBy = -1; b.kickId++; b.lastTouch = o.id; b.lastTeam = o.team; m.poss = o.team;
     m.ctrl[0].cur = o.team === 0 ? o.id : d.on.find((q) => q.id < 11 && q.id > 0)!.id;
     m.ctrl[0].buf = m.ctrl[0].charge = null; m.ctrl[0].headCool = m.ctrl[0].headWait = 0;

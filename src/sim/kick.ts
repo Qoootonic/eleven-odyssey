@@ -1,3 +1,4 @@
+import { atan2, cos, pow, sin, sq } from './dmath.ts';
 import { GOAL_H, GRAV, HL, HW } from './const.ts';
 import type { Match } from './match.ts';
 import type { Kick, Player } from './types.ts';
@@ -5,7 +6,7 @@ import { angDiff, clamp, hyp } from './util.ts';
 
 /** スティックの方向と強さから、いちばん自然な受け手を選ぶ */
 export function pickTarget(m: Match, p: Player, dx: number, dz: number, want: number, maxAng: number, deep: boolean): number {
-  const a = Math.atan2(dz, dx), d = m.dir[p.team], line = m.offsideLine(p.team);
+  const a = atan2(dz, dx), d = m.dir[p.team], line = m.offsideLine(p.team);
   let best = -1, bs = -1e9;
   for (const q of m.mates(p.team)) {
     if (q === p) continue;
@@ -13,9 +14,9 @@ export function pickTarget(m: Match, p: Player, dx: number, dz: number, want: nu
     const lead = deep ? 6 * d : 0;
     const x = q.x + q.vx * 0.3 + lead - p.x, z = q.z + q.vz * 0.3 - p.z, dist = hyp(x, z);
     if (dist < 2) continue;
-    const da = Math.abs(angDiff(Math.atan2(z, x), a));
+    const da = Math.abs(angDiff(atan2(z, x), a));
     if (da > maxAng) continue;
-    let s = -((da / 0.42) ** 2) - ((dist - want) / 22) ** 2 * (dist > want ? 1 : 0.55);
+    let s = -(sq(da / 0.42)) - sq((dist - want) / 22) * (dist > want ? 1 : 0.55);
     s += Math.min(1, m.nearest(p.team === 0 ? 1 : 0, q.x, q.z)[1] / 6) * 0.35;
     if (q.x * d > line + 0.3) s -= 0.5;
     if (gk) s -= 1.6;
@@ -56,14 +57,14 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
   const st = m.teams[p.team].stats;
   let { kind } = k;
   if (kind === 'clear') {
-    const a = Math.atan2(k.dz * 0.6 + m.rng.range(-0.4, 0.4), d), v = head ? 11 : 21;
-    m.release(p, Math.cos(a) * v, head ? 5.5 : 9.5, Math.sin(a) * v);
+    const a = atan2(k.dz * 0.6 + m.rng.range(-0.4, 0.4), d), v = head ? 11 : 21;
+    m.release(p, cos(a) * v, head ? 5.5 : 9.5, sin(a) * v);
     m.pass = null;
     m.events.push({ type: 'kick', power: 0.8 });
     return;
   }
 
-  const len = Math.hypot(k.dx, k.dz) || 1, dx = k.dx / len, dz = k.dz / len;
+  const len = hyp(k.dx, k.dz) || 1, dx = k.dx / len, dz = k.dz / len;
   let to = k.target ?? -1;
   if (to < 0) {
     if (kind === 'pass') to = pickTarget(m, p, dx, dz, (thr ? 6 : 9) + k.c * 28, 1.15, false);
@@ -80,8 +81,8 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
   } else if (kind === 'through') {
     // 走り込む先に置く
     const lead = 7 + k.c * 13;
-    const ra = Math.atan2(q.vz * 0.35 + (Math.abs(q.z) > 24 ? 0 : -q.z * 0.03), d * 8);
-    tx = clamp(q.x + Math.cos(ra) * lead, -HL + 2, HL - 3.5); tz = clamp(q.z + Math.sin(ra) * lead, -HW + 2, HW - 2);
+    const ra = atan2(q.vz * 0.35 + (Math.abs(q.z) > 24 ? 0 : -q.z * 0.03), d * 8);
+    tx = clamp(q.x + cos(ra) * lead, -HL + 2, HL - 3.5); tz = clamp(q.z + sin(ra) * lead, -HW + 2, HW - 2);
     const run = Math.max(0.55, hyp(tx - q.x, tz - q.z) / (m.maxSpeed(q, true) * 0.95) + 0.1);
     const D = hyp(tx - b.x, tz - b.z);
     if (k.c > 0.72 || D > 34) [vx, vy, vz] = loft(m, tx, tz, Math.max(run, 0.9 + D * 0.02));
@@ -112,11 +113,11 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
     }
   }
   // 誤差
-  const back = Math.abs(angDiff(Math.atan2(vz, vx), p.face)) > 1.9 ? 1.35 : 1;
+  const back = Math.abs(angDiff(atan2(vz, vx), p.face)) > 1.9 ? 1.35 : 1;
   const e = m.rng.gauss() * (0.018 + (1 - pas) * 0.055) * err * pressed * back * m.wx.err * (head ? 1.8 : 1) * (kind === 'long' ? 0.8 : 1);
   const s = 1 + m.rng.gauss() * (0.02 + (1 - pas) * 0.05) * err;
-  const ca = Math.cos(e), sa = Math.sin(e);
-  if (!r) p.face = Math.atan2(vz, vx);
+  const ca = cos(e), sa = sin(e);
+  if (!r) p.face = atan2(vz, vx);
   m.release(p, (vx * ca - vz * sa) * s, vy, (vx * sa + vz * ca) * s);
   st.passes++;
   if (!q) st.passOk += 0;
@@ -139,11 +140,11 @@ function shot(m: Match, p: Player, k: Kick, head: boolean, pk: boolean, fk: bool
     aim = (g.z > 0.15 ? -1 : g.z < -0.15 ? 1 : b.z > 0 ? -1 : 1) * (1.9 + a * 0.9);
   }
   aim = clamp(aim, -3.35, 3.35);
-  const facing = Math.abs(angDiff(Math.atan2(-b.z, gx - b.x), p.face));
+  const facing = Math.abs(angDiff(atan2(-b.z, gx - b.x), p.face));
   const sg = pk ? 0.22 + (1 - a) * 0.35 + Math.max(0, k.c - 0.75) * 1.6
     : (0.3 + (1 - a) * 1.05) * (D / 17) * (0.75 + 0.75 * k.c) * (1 + (fk ? 0 : m.pressure(p)) * 0.7) * (facing > 1.2 && !head ? 1.5 : 1) * (volley ? 1.2 : 1) * (head ? 1.15 : 1);
   const z = aim + m.rng.gauss() * sg * err;
-  let y = head ? 0.5 + m.rng.next() * 1.4 : 0.12 + 2.15 * k.c ** 1.5 * (fk ? 1.05 : 1);
+  let y = head ? 0.5 + m.rng.next() * 1.4 : 0.12 + 2.15 * pow(k.c, 1.5) * (fk ? 1.05 : 1);
   y = Math.max(0.05, y + m.rng.gauss() * sg * 0.38 * err);
   if (fk && y < 1.2) y = 1.2 + m.rng.next() * 0.8;
   if (pk) y = Math.min(y, GOAL_H + 0.7);
@@ -153,7 +154,7 @@ function shot(m: Match, p: Player, k: Kick, head: boolean, pk: boolean, fk: bool
   const X = gx - b.x, Z = z - b.z;
   const vx = X / T, vz = Z / T - (cv * T) / 2;
   const vy = (y - b.y + 0.5 * 12.5 * T * T) / T;
-  p.face = Math.atan2(vz, vx);
+  p.face = atan2(vz, vx);
   m.release(p, vx, vy, vz);
   b.az = cv; b.shotBy = p.id;
   m.pass = null;
@@ -171,7 +172,7 @@ function superShot(m: Match, p: Player, k: Kick) {
   const z = clamp((k.aimZ ?? 0) * 3 + m.rng.gauss() * sg, -4.2, 4.2), y = Math.max(0.1, [1.95, 0.9, 0.3, 1.5][mv - 1] + m.rng.gauss() * sg * 0.5);
   const v = 33 + 6 * a, T = (D / v) * [1, 1.2, 0.95, 1.2][mv - 1], cv = mv === 4 ? 30 * Math.sign(z - b.z || 1) : 0;
   const vx = (gx - b.x) / T, vz = (z - b.z) / T - (cv * T) / 2, vy = (y - b.y + 0.5 * GRAV * T * T) / T;
-  p.face = Math.atan2(vz, vx);
+  p.face = atan2(vz, vx);
   m.release(p, vx, vy, vz);
   b.az = cv; b.shotBy = p.id; b.sup = mv;
   m.pass = null;

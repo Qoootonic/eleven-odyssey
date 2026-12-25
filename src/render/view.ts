@@ -117,6 +117,8 @@ export class View {
       else if (o.name === 'turf') m!.color.setScalar(w === 'rain' ? 0.8 : 1);
     });
   }
+  /** 会場はそのままで、試合の中身だけを入れ替える（オンライン対戦のそろえ直し） */
+  swap(m: Match) { this.match = m; }
   setVenue(venue: number, grass: GrassId) {
     const m = this.match!;
     if (this.stadium) { this.scene.remove(this.stadium); disposeTree(this.stadium); }

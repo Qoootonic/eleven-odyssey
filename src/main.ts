@@ -22,7 +22,7 @@ import { Touch } from './input/touch.ts';
 import { DEFAULT_POS, saveSettings, settings, type SkillId } from './settings.ts';
 import { NetGame } from './net/game.ts';
 import { DIRECT_GAP, RELAY_GAP } from './net/link.ts';
-import { netClash } from './ui/clash.ts';
+import { pickKits, swapKit } from './ui/clash.ts';
 import { Online, type NetStart } from './ui/online.ts';
 import { ballSvg, emblem } from './ui/emblem.ts';
 import { layoutStage, stage } from './ui/stage.ts';
@@ -71,10 +71,10 @@ let chal: Challenge | null = null;
 let before: Match | null = null; // PK戦の前の試合
 let ending: 'win' | 'lose' | 'result' = 'result';
 const compFx = () => (game.comp ? compOf(game.comp)!.fx[game.fx] : null);
-/** 選んだ服。チームごとに覚え、選んでいなければ自分は1着目、相手は見分けやすいほう */
+/** 選んだ服。チームごとに覚え、選んでいなければ、似た色を避けて自動で決める */
 const wear: Record<string, boolean> = {};
-const swap = (t: TeamData): TeamData => ({ ...t, kit: t.away, away: t.kit });
-const dressed = (t: TeamData) => (wear[`home:${t.id}`] ? swap(t) : t);
+const kits = () => { const a = ALL[pick.home], b = ALL[pick.away]; return pickKits(a, b, [wear[`home:${a.id}`], wear[`away:${b.id}`]]); };
+const dressed = (t: TeamData) => (kits()[0] ? swapKit(t) : t);
 const homeTeam = () => dressed(game.comp === 'career' ? myTeam(save.career!).team : teamFor(pick.home, true));
 const awayTeam = () => teamFor(pick.away, pick.mode === 'duo');
 /** 大会の試合ごとに決まる天気と時間帯 */
@@ -89,7 +89,8 @@ let intro = 0; // 試合前に会場を見渡す残り時間
 // ───────── 画面 ─────────
 function demo() {
   endNet(); live = false; paused = false; pk = null; drill = null; chal = null; view.mark = null; stopShow();
-  match = new Match({ teams: [TEAMS[0], TEAMS[1 + Math.floor(Math.random() * (TEAMS.length - 1))]], halfMinutes: 5, humans: [false, false], useAway: false, special: true });
+  const vs = TEAMS[1 + Math.floor(Math.random() * (TEAMS.length - 1))];
+  match = new Match({ teams: [TEAMS[0], vs], halfMinutes: 5, humans: [false, false], useAway: pickKits(TEAMS[0], vs, [false])[1], special: true });
   intro = 0; view.wide = 0; view.attract = true; view.setMatch(match, pick.venue, pick.grass); hud.clear(); coachBar();
 }
 function title() {
@@ -204,16 +205,16 @@ function venue(done: () => void = setup) {
     <div class="row"><span>芝</span>${GRASSES.map((q) => `<button class="btn ${q.id === pick.grass ? 'on' : ''}" data-nav="g${q.id}"><span>${q.name}</span></button>`).join('')}<span class="grow"></span><button class="btn primary" data-nav="back"><span>決定</span></button></div></div></section>`,
   h, back, document.querySelector('.venue') ? undefined : `v${pick.venue}`);
 }
-/** 相手が2着目を着るか。選んでいなければ、色が近い時だけ着替える */
-const clash = () => wear[`away:${ALL[pick.away].id}`] ?? netClash(dressed(ALL[pick.home]), ALL[pick.away]);
+/** 相手が2着目を着るか */
+const clash = () => kits()[1];
 /** 両チームの着る服を選ぶ */
 function uniform() {
-  const h: Record<string, () => void> = { back: setup }, side = (id: 'home' | 'away', who: string) => {
-    const t = ALL[pick[id]], k = `${id}:${t.id}`, two = id === 'home' ? !!wear[k] : clash();
+  const h: Record<string, () => void> = { back: setup, auto: () => { delete wear[`home:${ALL[pick.home].id}`]; delete wear[`away:${ALL[pick.away].id}`]; uniform(); } }, side = (id: 'home' | 'away', who: string) => {
+    const t = ALL[pick[id]], k = `${id}:${t.id}`, two = kits()[id === 'home' ? 0 : 1];
     [false, true].forEach((v) => { h[`${id}${+v + 1}`] = () => { wear[k] = v; uniform(); }; });
     return `<div class="uni"><h3>${who}　${flagImg(t.id)}${esc(t.name)}</h3><div class="row">${[t.kit, t.away].map((q, i) => `<button class="btn ${two === !!i ? 'on' : ''}" data-nav="${id}${i + 1}"><span>${kitSvg(q)}<small>${i + 1}着目</small></span></button>`).join('')}</div></div>`;
   };
-  ui.show(`<section class="screen over comp unis"><div class="head"><h2>ユニフォーム</h2><span class="grow"></span><button class="btn primary" data-nav="back"><span>決定</span></button></div><div class="list body">${side('home', pick.mode === 'duo' ? '1P' : 'あなた')}${side('away', pick.mode === 'duo' ? '2P' : '相手')}</div></section>`, h, setup, document.querySelector('.unis') ? undefined : 'back');
+  ui.show(`<section class="screen over comp unis"><div class="head"><h2>ユニフォーム</h2><span class="grow">似た色は自動で避けます</span><button class="btn" data-nav="auto"><span>自動に戻す</span></button><button class="btn primary" data-nav="back"><span>決定</span></button></div><div class="list body">${side('home', pick.mode === 'duo' ? '1P' : 'あなた')}${side('away', pick.mode === 'duo' ? '2P' : '相手')}</div></section>`, h, setup, document.querySelector('.unis') ? undefined : 'back');
 }
 /** 途中の試合が残っていれば、消えることを確かめてから始める */
 function safeKickoff() {

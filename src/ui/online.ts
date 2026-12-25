@@ -8,7 +8,7 @@ import type { DayTime } from '../save.ts';
 import { saveSettings, settings } from '../settings.ts';
 import type { TeamData, TeamId, Weather } from '../sim/types.ts';
 import { defaultPlan, planOf, validPlan, type Plan } from '../team.ts';
-import { netClash } from './clash.ts';
+import { pickKits, swapKit } from './clash.ts';
 import { esc, type Nav } from './dom.ts';
 
 declare const __NET__: string;
@@ -45,6 +45,9 @@ export function netTeam(s: unknown): TeamData | null {
   const d = defaultPlan(t).tactics, x = p.tactics;
   return { ...t, formation: p.formation, lineup: [...p.lineup], tactics: { mind: pickOf(x.mind, [-1, 0, 1] as const, d.mind), line: pickOf(x.line, [-1, 0, 1] as const, d.line), press: pickOf(x.press, [-1, 0, 1] as const, d.press), style: pickOf(x.style, ['balance', 'side', 'center', 'counter'] as const, d.style) } };
 }
+/** 2台とも同じ計算で、見分けやすい服を決める */
+const dress = (a: TeamData, b: TeamData): Pick<NetStart, 'teams' | 'useAway'> => { const k = pickKits(a, b); return { teams: [k[0] ? swapKit(a) : a, b], useAway: k[1] }; };
+
 export class Online {
   link: Link | null = null;
   /** 試合中か。部屋の画面を出すかどうかに使う */
@@ -113,7 +116,7 @@ export class Online {
     const l = this.link!;
     if (m.k === 'snap') { if (typeof m.s === 'string') this.onSnap(m.n as number, m.f as number, m.s); return; }
     if (m.k === 'bye') { l.peer = false; this.team[this.you] = null; this.ready = [false, false]; if (this.playing) this.d.lost('相手が退出しました。'); else { this.note = '相手が部屋を出ました'; this.redraw(); } return; }
-    if (m.k === 'start') { if (l.host) return; const o = cleanOpts(m.opts as object), a = netTeam((m.teams as unknown[])?.[0]), b = netTeam((m.teams as unknown[])?.[1]); if (a && b && this.other === __NET__) this.begin({ n: Number(m.n) | 0, seed: Number(m.seed) >>> 0, teams: [a, b], useAway: netClash(a, b), opts: o }); return; }
+    if (m.k === 'start') { if (l.host) return; const o = cleanOpts(m.opts as object), a = netTeam((m.teams as unknown[])?.[0]), b = netTeam((m.teams as unknown[])?.[1]); if (a && b && this.other === __NET__) this.begin({ n: Number(m.n) | 0, seed: Number(m.seed) >>> 0, ...dress(a, b), opts: o }); return; }
     const team = (s: unknown) => { const t = netTeam(s); if (t) this.team[this.you] = { id: t.id, plan: (s as Side).plan }; };
     if (m.k === 'hi') { if (this.playing && m.play !== true) this.d.lost('相手が試合から抜けました。'); this.other = String(m.ver); team(m.team); if (!l.host) this.opts = cleanOpts(m.opts as object); this.ready[this.you] = false; this.note = ''; }
     else if (m.k === 'team') { team(m.team); this.ready = [false, false]; }
@@ -126,7 +129,7 @@ export class Online {
     const a = netTeam(this.team[0]), b = netTeam(this.team[1]);
     if (!a || !b) return;
     const seed = crypto.getRandomValues(new Uint32Array(1))[0], n = (this.n % 250) + 1;
-    if (this.send({ k: 'start', n, seed, teams: this.team, opts: this.opts })) this.begin({ n, seed, teams: [a, b], useAway: netClash(a, b), opts: this.opts });
+    if (this.send({ k: 'start', n, seed, teams: this.team, opts: this.opts })) this.begin({ n, seed, ...dress(a, b), opts: this.opts });
   }
   private begin(s: NetStart) { this.n = s.n; this.ready = [false, false]; this.playing = true; this.d.start(s); }
   /** 試合の後、同じ部屋にもどる */
@@ -154,8 +157,8 @@ export class Online {
     h.go = () => { const v = !this.ready[this.me]; this.ready[this.me] = v; this.send({ k: 'ready', v }); this.lobby(); this.tryStart(); };
     h.venue = () => d.venue(o, () => opt({}));
     const same = this.other === __NET__, ok = this.ready[this.me], TIE: [NetTie, string][] = [['draw', '引き分け'], ['extra', '延長とPK戦'], ['pk', 'PK戦']], place = `${VENUES[o.venue].name}・${WEATHERS.find((w) => w[0] === o.weather)![1]}・${TIMES.find((t) => t[0] === o.time)![1]}`;
-    const clash = netClash(host ? a : b, host ? b : a);
-    d.ui.show(`<section class="screen setup lobby"><div class="head"><h2>オンライン対戦</h2><span class="grow">部屋 ${l.code}　${this.status}</span></div><div class="versus">${d.side('home', `あなた（${ok ? '準備OK' : 'タップで変更'}）`, a, clash && !host, false)}<div class="mid"><div class="vs"><b>VS</b><i>${o.half}<small>分</small></i></div></div>${d.side('away', `相手（${!l.peer && !l.direct ? '接続待ち' : this.ready[this.you] ? '準備OK' : '準備中'}）`, b, clash && host, true)}</div>
+    const k = pickKits(host ? a : b, host ? b : a), [mine, yours] = host ? k : [k[1], k[0]];
+    d.ui.show(`<section class="screen setup lobby"><div class="head"><h2>オンライン対戦</h2><span class="grow">部屋 ${l.code}　${this.status}</span></div><div class="versus">${d.side('home', `あなた（${ok ? '準備OK' : 'タップで変更'}）`, a, mine, false)}<div class="mid"><div class="vs"><b>VS</b><i>${o.half}<small>分</small></i></div></div>${d.side('away', `相手（${!l.peer && !l.direct ? '接続待ち' : this.ready[this.you] ? '準備OK' : '準備中'}）`, b, yours, true)}</div>
       <div class="row opts">${!same ? '<p class="notes warn">2台のゲームの版が違います。両方とも、ゲームを一度閉じて開き直してください。</p>' : host ? `${d.choice(h, 'half', '前後半', String(o.half), HALVES.map((n) => [String(n), `${n}分`]), (v) => opt({ half: +v }))}${d.choice(h, 'tie', '同点なら', o.tie, TIE, (v) => opt({ tie: v }))}${btn('venue', `会場：${esc(VENUES[o.venue].name)}`)}` : `<p class="note">前後半${o.half}分　同点なら${TIE.find((t) => t[0] === o.tie)![1]}　${esc(place)}（部屋を作った人が決めます）</p>`}
       ${btn('team', '編成と戦術')}<div class="row end">${btn('back', '部屋を出る')}${btn('go', ok ? '準備を取り消す' : '準備OK', 'primary', !same)}</div></div></section>`, h, back, document.querySelector('.setup.lobby') ? undefined : 'go');
   }

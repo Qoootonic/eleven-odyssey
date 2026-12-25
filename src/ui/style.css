@@ -161,3 +161,23 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 .padedit { background: rgb(10 23 64 / .55); color: #fff; align-items: center; justify-content: center; pointer-events: none; z-index: 1; }
 .edit-box { pointer-events: auto; background: var(--navy); padding: 12px 20px; display: grid; gap: 8px; } .edit-box .btn { min-width: 52px; } .edit-box .lab { min-width: 100px; }
 #touch.edit { z-index: 2; pointer-events: none; } #touch.edit > * { pointer-events: auto; } #touch.edit > .t-pause { display: none; }
+
+/* PK戦と練習の表示 */
+.mode { position: absolute; top: max(12px, var(--st)); left: max(18px, var(--sl)); max-width: min(430px, 56cqw); color: #fff; background: rgb(10 23 64 / .84); padding: 8px 16px 10px; }
+.mode > div { display: flex; align-items: center; gap: 12px; opacity: .65; font-size: 17px; } .mode > div.now { opacity: 1; }
+.mode b { min-width: 48px; } .mode p { margin: 4px 0 0; font-size: 14px; line-height: 1.4; }
+.mode em { font-style: normal; background: var(--sun); color: var(--ink); padding: 0 10px; } .mode em.ng { background: #fff; }
+.pkm, .pkr span { display: inline-flex; gap: 7px; justify-content: center; flex-wrap: wrap; }
+.pkm i, .pkr i { width: 17px; height: 17px; border: 3px solid #fff; border-radius: 50%; }
+.pkm i.o, .pkr i.o { background: #35d07f; border-color: #35d07f; } .pkm i.x, .pkr i.x { background: var(--hot); border-color: var(--hot); border-radius: 2px; transform: rotate(45deg) scale(.8); }
+#hud:has(.mode) .me { display: none; }
+.menu.wide { grid-template-columns: 1fr 1fr; width: min(620px, 100%); }
+.opts { gap: 10px 22px; } .opts > .row { gap: 8px; flex-wrap: nowrap; } .opts .lab { min-width: 0; } .opts .btn { min-width: 58px; padding-inline: 14px; }
+@container (max-height: 480px) { .title .menu { grid-template-columns: 1fr 1fr; width: min(400px, 50cqw); } .opts .btn { min-width: 46px; padding-inline: 11px; white-space: nowrap; } .opts { gap: 8px 14px; } .menu.wide { grid-template-columns: 1fr 1fr; } }
+#touch.nohint .t-hint, #touch.nohint .t-gk { display: none; }
+
+/* 国旗 */
+.flag { display: inline-block; width: auto; height: 1em; aspect-ratio: 3 / 2; object-fit: cover; vertical-align: -.12em; box-shadow: 0 0 0 1px rgb(10 23 64 / .25); }
+.side .flag { position: absolute; right: 7%; top: 50%; height: auto; width: 27%; transform: translateY(-50%) skewX(4deg); box-shadow: 0 0 0 1px rgb(10 23 64 / .3), 0 5px 0 rgb(10 23 64 / .18); }
+.bug .flag { margin-right: 9px; } .bug .tm.r .flag { margin: 0 0 0 9px; }
+.score .flag { margin-right: .4em; }

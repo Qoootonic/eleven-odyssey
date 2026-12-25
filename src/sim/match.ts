@@ -76,6 +76,14 @@ export class Match {
   offside: number[] = [];
   /** 直前のキックでゴールを直接決められない（スローイン・間接FK） */
   noDirect: TeamId | -1 = -1;
+  /** 練習やPK戦で使う切り替え */
+  noClock = false;
+  noOffside = false;
+  noSubs = false;
+  /** 操作中の選手の目印を出さない（PK戦でGKとして守る間） */
+  hideCursor = false;
+  /** 最後に通ったパス */
+  donePass: { n: number; kind: string } = { n: 0, kind: '' };
   /** GKが手で持っている時間 */
   holdT = 0;
   poss: TeamId = 0;
@@ -180,7 +188,7 @@ export class Match {
     for (const p of this.p) { p.ox = p.x; p.oz = p.z; }
     if (this.phase === 'halftime' || this.phase === 'fulltime') { this.phaseT += DT; return; }
     this.phaseT += DT;
-    this.runClock();
+    if (!this.noClock) this.runClock();
 
     if (b.owner < 0) this.path = predict(b);
     for (const t of [0, 1] as TeamId[]) {
@@ -629,7 +637,7 @@ export class Match {
   touch(p: Player) {
     const b = this.ball;
     if (this.offside.includes(p.id)) { this.callOffside(p); return; }
-    if (this.pass && p.team === this.pass.team && p.id !== this.pass.from) this.teams[p.team].stats.passOk++;
+    if (this.pass && p.team === this.pass.team && p.id !== this.pass.from) { this.teams[p.team].stats.passOk++; this.donePass = { n: this.donePass.n + 1, kind: this.pass.kind }; }
     b.lastTouch = p.id; b.lastTeam = p.team;
     this.noDirect = -1;
     this.pass = null;
@@ -783,6 +791,7 @@ export class Match {
   }
 
   applySubs() {
+    if (this.noSubs) return;
     for (const t of [0, 1] as TeamId[]) {
       const ts = this.teams[t];
       if (!ts.human) aiSubs(this, t);

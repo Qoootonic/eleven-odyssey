@@ -4,6 +4,7 @@ import { CURSOR_COLORS, type View } from '../render/view.ts';
 import { CHARGE_TIME } from '../sim/const.ts';
 import type { Match } from '../sim/match.ts';
 import type { MatchEvent, RestartType } from '../sim/types.ts';
+import { flagImg } from '../data/flags.ts';
 import { esc } from './dom.ts';
 import { stage } from './stage.ts';
 
@@ -14,15 +15,15 @@ export class Hud {
   private wipe = document.getElementById('wipe')!;
   private el: Record<string, HTMLElement> = {};
   private timer = 0;
-  private queue: { cls: string; big: string; small: string; t: number }[] = [];
+  private queue: { cls: string; big: string; small: string; t: number; flags: string[] }[] = [];
   private cache: Record<string, string> = {};
 
   constructor(root: HTMLElement) { this.root = root; }
 
   build(m: Match) {
     const c = (t: number) => (t === 1 && m.opts.useAway ? m.teams[1].data.away : m.teams[t].data.kit).shirt;
-    this.root.innerHTML = `<div class="bug"><div class="tm" style="--c:${c(0)}"><span>${esc(m.teams[0].data.code)}</span></div><div class="sc"><span data-e="score"></span></div>
-      <div class="tm r" style="--c:${c(1)}"><span>${esc(m.teams[1].data.code)}</span></div><div class="ck"><span data-e="clock"></span></div><div class="ad" data-e="added" hidden></div></div>
+    this.root.innerHTML = `<div class="bug" data-e="bug"><div class="tm" style="--c:${c(0)}"><span>${flagImg(m.teams[0].data.id)}${esc(m.teams[0].data.code)}</span></div><div class="sc"><span data-e="score"></span></div>
+      <div class="tm r" style="--c:${c(1)}"><span>${esc(m.teams[1].data.code)}${flagImg(m.teams[1].data.id)}</span></div><div class="ck"><span data-e="clock"></span></div><div class="ad" data-e="added" hidden></div></div>
       <div class="banner" data-e="banner"></div>
       ${[0, 1].map((t) => `<div class="tag" data-e="tag${t}" style="--k:${CURSOR_COLORS[t]}" hidden><span data-e="pw${t}" class="pw"><i data-e="pf${t}"></i></span><span data-e="nm${t}"></span><span class="arrow"></span></div>`).join('')}
       <div class="me" data-e="me" hidden><span data-e="mename"></span><span class="st"><i data-e="mest"></i></span></div><div class="help keys" data-e="help"></div>`;
@@ -32,13 +33,14 @@ export class Hud {
   clear() { this.root.innerHTML = ''; this.el = {}; }
 
   private text(k: string, v: string) { if (this.cache[k] !== v) { this.cache[k] = v; this.el[k].textContent = v; } }
-  say(big: string, small = '', cls = '', t = 1.3) { this.queue.push({ big, small, cls, t }); }
+  /** flags は小さい文字の両脇（1つなら左）に出す旗のチーム */
+  say(big: string, small = '', cls = '', t = 1.3, flags: string[] = []) { this.queue.push({ big, small, cls, t, flags }); }
 
   event(e: MatchEvent, m: Match) {
     const tn = (t: number) => m.teams[t].data.name;
     switch (e.type) {
       case 'wipe': this.wipe.classList.remove('go'); void this.wipe.offsetWidth; this.wipe.classList.add('go'); break;
-      case 'goal': this.queue = []; this.timer = 0; this.say('GOAL!', `${e.name}${e.own ? '（オウンゴール）' : ''}　${tn(e.team)}`, 'goal', 3); break;
+      case 'goal': this.queue = []; this.timer = 0; this.say('GOAL!', `${e.name}${e.own ? '（オウンゴール）' : ''}　${tn(e.team)}`, 'goal', 3, [m.teams[e.team].data.id]); break;
       case 'offside': this.say('オフサイド', e.name); break;
       case 'foul': this.say('ファウル', e.name, '', 1); break;
       case 'card': this.say(e.color === 'yellow' ? 'イエローカード' : '退場', e.name, e.color, 1.5); break;
@@ -48,27 +50,36 @@ export class Hud {
     }
   }
 
+  /** PK戦や練習のとき、得点板の代わりに出す表示 */
+  panel(html: string) { if (this.cache.panel !== html && this.el.bug) { this.cache.panel = html; this.el.bug.className = 'mode'; this.el.bug.innerHTML = html; } }
+
   update(m: Match, view: View, input: Input, dt: number) {
     if (!this.el.score) return;
+    if (!m.noClock) this.clock(m);
+    this.live(m, view, input, dt);
+  }
+  private clock(m: Match) {
     this.text('score', `${m.teams[0].stats.goals} - ${m.teams[1].stats.goals}`);
     const base = m.half * 45, tot = Math.floor(m.clock), show = Math.min(tot, base * 60);
     this.text('clock', `${String(Math.floor(show / 60)).padStart(2, '0')}:${String(show % 60).padStart(2, '0')}`);
     this.el.added.hidden = m.added < 0;
     if (m.added >= 0) this.text('added', `+${m.added}`);
 
+  }
+  private live(m: Match, view: View, input: Input, dt: number) {
     this.timer -= dt;
     if (this.timer <= 0) {
       const n = this.queue.shift(), b = this.el.banner;
       if (n) {
         b.className = `banner ${n.cls}`;
-        b.innerHTML = `<div><b>${esc(n.big)}</b>${n.small ? `<span>${esc(n.small)}</span>` : ''}</div>`;
+        b.innerHTML = `<div><b>${esc(n.big)}</b>${n.small ? `<span>${n.flags[0] ? flagImg(n.flags[0]) : ''} ${esc(n.small)} ${n.flags[1] ? flagImg(n.flags[1]) : ''}</span>` : ''}</div>`;
         this.timer = this.queue.length ? Math.min(n.t, 1) : n.t;
         this.cache.banner = '1';
       } else if (this.cache.banner) { b.innerHTML = ''; this.cache.banner = ''; }
     }
 
     for (const t of [0, 1]) {
-      const on = m.teams[t].human && (m.phase === 'play' || m.phase === 'ready' || m.phase === 'dead'), c = m.ctrl[t], p = m.p[c.cur], tag = this.el[`tag${t}`];
+      const on = !m.hideCursor && m.teams[t].human && (m.phase === 'play' || m.phase === 'ready' || m.phase === 'dead'), c = m.ctrl[t], p = m.p[c.cur], tag = this.el[`tag${t}`];
       tag.hidden = !on || p.off;
       if (tag.hidden) continue;
       const s = view.screenOf(p.id);

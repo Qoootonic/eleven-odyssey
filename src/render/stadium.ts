@@ -205,8 +205,48 @@ function goals() {
 
 const hash = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
 
+/** 観客の動き。wave=0 で静止、大きいほど跳ねる */
+export const crowdMotion = { time: { value: 0 }, wave: { value: 0 } };
+function lively(m: THREE.MeshLambertMaterial) {
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { uT: crowdMotion.time, uW: crowdMotion.wave });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT, uW;').replace('#include <begin_vertex>',
+      `#include <begin_vertex>
+      float ph = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9, 78.2))) * 4375.5) * 6.283;
+      transformed.y += uW * abs(sin(uT * (3.0 + 0.5 * sin(ph)) + ph)) * 0.45;
+      transformed.x += uW * sin(uT * 2.1 + ph) * 0.1;`);
+  };
+  return m;
+}
+
 /** 客席・屋根・トラック・看板。観客の色は両チームのユニフォームから */
-function surroundings(v: Venue, cols: string[]) {
+/** 客席の大きな旗と、観客が振る手旗 */
+function supporters(v: Venue, flags: string[], people: { x: number; y: number; z: number; ry: number }[]) {
+  const g = new THREE.Group(), t = v.tiers[0], slope = Math.atan2(t.rise, t.run), mt = new THREE.Matrix4();
+  flags.forEach((url, k) => {
+    const map = new THREE.TextureLoader().load(url);
+    map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+    // 一番下の段の斜面に沿わせて、頭の上に広げる
+    const h = Math.min(8.4, (t.rows - 1.5) * Math.hypot(t.run, t.rise)), d = t.d + (t.rows / 2) * t.run;
+    const cloth = new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide });
+    cloth.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, { uT: crowdMotion.time, uW: crowdMotion.wave });
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT, uW;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.z += sin(position.x * 0.9 + uT * 1.6) * sin(position.y * 0.7 + uT) * (0.12 + uW * 0.3);');
+    };
+    const big = new THREE.Mesh(new THREE.PlaneGeometry(h * 1.5, h, 24, 16), cloth);
+    big.rotation.x = slope - Math.PI / 2;
+    big.position.set((k ? 1 : -1) * Math.min(24, (v.hx - v.r) * 0.7), t.y + (t.rows / 2) * t.rise + 2.4, -v.hz - d);
+    g.add(big);
+    const own = people.filter((p, i) => i % 9 === k * 4 && (p.x < 10 ? 0 : 1) === k);
+    const hand = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.96, 0.64).translate(0.2, 1.62, 0.45), lively(new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide })), own.length);
+    own.forEach((p, i) => { mt.makeRotationY(p.ry).setPosition(p.x, p.y, p.z); hand.setMatrixAt(i, mt); });
+    hand.userData.crowd = own.length;
+    g.add(hand);
+  });
+  return g;
+}
+function surroundings(v: Venue, cols: string[], flags: string[]) {
   const g = new THREE.Group();
   const lam = (color: string, side: THREE.Side = THREE.DoubleSide) => new THREE.MeshLambertMaterial({ color, side });
   const add = (geo: THREE.BufferGeometry, m: THREE.Material, y = 0) => { const o = new THREE.Mesh(geo, m); o.position.y = y; g.add(o); return o; };
@@ -257,8 +297,9 @@ function surroundings(v: Venue, cols: string[]) {
     seat.setColorAt(i, lit ? c.set('#d2433f') : c.set(v.seats[band]).multiplyScalar(0.92 + hash(i) * 0.12));
     if (hash(i * 1.7) < v.crowd * (lit ? 0.12 : q.top && v.text && q.far ? 0.5 : 1)) people.push(q);
   });
-  const body = new THREE.InstancedMesh(new THREE.BoxGeometry(0.44, 0.72, 0.3), lam('#ffffff', THREE.FrontSide), people.length);
-  const head = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.15, 0), lam('#ffffff', THREE.FrontSide), people.length);
+  people.sort((a, b) => hash(a.x * 3.1 + a.z) - hash(b.x * 3.1 + b.z)); // 軽い画質で人数を減らしても偏らないように
+  const body = new THREE.InstancedMesh(new THREE.BoxGeometry(0.44, 0.72, 0.3), lively(lam('#ffffff', THREE.FrontSide)), people.length);
+  const head = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.15, 0), lively(lam('#ffffff', THREE.FrontSide)), people.length);
   const neutral = ['#f2f2f2', '#2d3a55', '#c9d3df', '#5d6b80', '#e7c9a0'], skins = ['#f0c7a2', '#d9a77d', '#a8724a', '#6f4a31'];
   people.forEach((p, i) => {
     const nx = Math.sin(p.ry) * 0.28, nz = Math.cos(p.ry) * 0.28;
@@ -267,7 +308,8 @@ function surroundings(v: Venue, cols: string[]) {
     body.setColorAt(i, c.set(hash(i * 2.3) < 0.62 ? cols[p.x < 10 ? 0 : 1] : neutral[Math.floor(hash(i) * 5)]).multiplyScalar(0.75 + hash(i * 3) * 0.35));
     head.setColorAt(i, c.set(skins[Math.floor(hash(i * 5) * 4)]));
   });
-  g.add(seat, body, head);
+  body.userData.crowd = head.userData.crowd = people.length;
+  g.add(seat, body, head, supporters(v, flags, people));
 
   if (v.roof) { // 中央が高い屋根と、縁の骨組み
     const H = topY + 6.5, lift = (p: PathP) => (p.nz < -0.5 ? 3.5 * Math.max(0, 1 - (p.x / v.hx) ** 2) : 0), inn = last.d - 3;
@@ -331,9 +373,9 @@ function surroundings(v: Venue, cols: string[]) {
   return g;
 }
 
-export function buildStadium(cols: string[], v: Venue, grass: GrassId) {
+export function buildStadium(cols: string[], flags: string[], v: Venue, grass: GrassId) {
   const g = new THREE.Group();
-  g.add(turf(v, grass), lines(), goals(), surroundings(v, cols));
+  g.add(turf(v, grass), lines(), goals(), surroundings(v, cols, flags));
   return g;
 }
 export function disposeTree(o: THREE.Object3D) {

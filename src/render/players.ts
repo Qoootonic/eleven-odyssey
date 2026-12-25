@@ -39,6 +39,8 @@ export class PlayersView {
   group = new THREE.Group();
   private mesh = {} as Record<Part, THREE.InstancedMesh>;
   private nums: THREE.InstancedMesh;
+  /** 標準画質で使う、足元の丸い影 */
+  blobs: THREE.InstancedMesh;
   private atlas: HTMLCanvasElement;
   private tex: THREE.CanvasTexture;
   private vis: Vis[] = [];
@@ -72,6 +74,9 @@ export class PlayersView {
     this.nums = new THREE.InstancedMesh(g, mat, N * 2);
     this.nums.frustumCulled = false;
     this.group.add(this.nums);
+    this.blobs = new THREE.InstancedMesh(new THREE.CircleGeometry(0.62, 18).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#0a2008', transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), N);
+    this.blobs.frustumCulled = false; this.blobs.visible = false;
+    this.group.add(this.blobs);
     for (let i = 0; i < N; i++) { this.vis.push({ face: 0, ph: i * 1.3, w: 0, x: 0, z: 0, seen: false }); this.pos.push(new THREE.Vector3()); }
   }
 
@@ -171,7 +176,7 @@ export class PlayersView {
       if (p) {
         if (p.off && m.phase !== 'dead') {
           for (const k in this.mesh) for (let j = 0; j < this.mesh[k as Part].count / N; j++) this.mesh[k as Part].setMatrixAt(i + j * N, zero);
-          this.nums.setMatrixAt(i, zero); this.nums.setMatrixAt(i + N, zero);
+          this.nums.setMatrixAt(i, zero); this.nums.setMatrixAt(i + N, zero); this.blobs.setMatrixAt(i, zero);
           continue;
         }
         x = p.ox + (p.x - p.ox) * alpha; z = p.oz + (p.z - p.oz) * alpha; y = p.y; face = p.face;
@@ -191,6 +196,7 @@ export class PlayersView {
       v.ph += dt * (3.4 + v.w * 1.32) * (v.w > 0.3 ? 1 : 0);
       v.seen = true;
       this.pos[i].set(x, y, z);
+      this.blobs.setMatrixAt(i, L.makeScale(p?.st === 'slide' || p?.st === 'down' || p?.st === 'dive' ? 1.6 : 1.15, 1, 0.85).setPosition(x + 0.15, 0.025, z));
 
       const o = this.pose(m, p, v, v.w, time, i);
       R.compose(pv.set(x, y * SCALE, z), q.setFromEuler(e.set(0, Math.PI / 2 - v.face, 0)), one.set(SCALE, SCALE, SCALE)); one.set(1, 1, 1);
@@ -217,5 +223,6 @@ export class PlayersView {
     }
     for (const k in this.mesh) this.mesh[k as Part].instanceMatrix.needsUpdate = true;
     this.nums.instanceMatrix.needsUpdate = true;
+    this.blobs.instanceMatrix.needsUpdate = true;
   }
 }

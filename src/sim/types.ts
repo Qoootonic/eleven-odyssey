@@ -2,6 +2,8 @@ export type TeamId = 0 | 1;
 export type Pos = 'GK' | 'DF' | 'MF' | 'FW';
 
 /** 能力値は 1〜99 */
+/** 選手の見た目。試合の計算には使わない。hair は髪型（-1 は丸刈り）、数字の項目は 0 がふつう */
+export interface Look { build: number; asian: number; african: number; jaw: number; nose: number; eye: number; brow: number; lip: number; hair: number; hairCol?: string; beard: 'none' | 'stubble' | 'full' | 'goatee' | 'mustache' }
 export interface PlayerData {
   no: number;
   name: string;
@@ -13,6 +15,10 @@ export interface PlayerData {
   sta: number;
   skin?: number;
   hair?: number;
+  /** 自分で作った顔。決めていない項目はおまかせ */
+  look?: Partial<Look>;
+  /** 出身の国。クラブと違う国の選手（マイ選手）だけに入れる */
+  from?: string;
 }
 /** 服の色。pat は模様（縦じま・横じま・市松・左右色違い・袖違い・たすき）、sub は模様の色 */
 export type Pattern = 'stripe' | 'hoop' | 'check' | 'half' | 'sleeve' | 'sash';

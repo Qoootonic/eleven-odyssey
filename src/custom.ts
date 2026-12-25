@@ -4,7 +4,7 @@ import type { SkillId } from './settings.ts';
 import type { Kit, PlayerData, TeamData } from './sim/types.ts';
 
 /** チームと選手の編集。元のデータとの違いだけを持つ */
-export type PEdit = Partial<Pick<PlayerData, 'name' | 'spd' | 'sht' | 'pas' | 'def' | 'sta' | 'skin' | 'hair'>>;
+export type PEdit = Partial<Pick<PlayerData, 'name' | 'spd' | 'sht' | 'pas' | 'def' | 'sta' | 'skin' | 'hair' | 'look'>>;
 export interface TeamEdit { name?: string; code?: string; kit?: Kit; away?: Kit; p?: Record<string, PEdit> }
 export type Edits = Record<string, TeamEdit>;
 /** 育成。使えるポイントと、背番号ごとの伸び（速さ・シュート・パス・守備・体力） */

@@ -40,18 +40,21 @@ function checkComp(c: Comp | null, kind: Comp['kind']) {
 }
 const rec = (o: unknown): boolean => typeof o === 'object' && o !== null && !Array.isArray(o);
 const color = /^#[0-9a-f]{6}$/i, STATS = ['spd', 'sht', 'pas', 'def', 'sta'] as const;
+const BEARDS = ['none', 'stubble', 'full', 'goatee', 'mustache'];
+/** 自分で作った顔。知らない項目や大きすぎる数は受け付けない */
+const okLook = (l: unknown) => l === undefined || (rec(l) && Object.entries(l as object).every(([k, v]) => v === undefined || (k === 'beard' ? BEARDS.includes(v) : k === 'hairCol' ? color.test(String(v)) : k === 'hair' ? Number.isInteger(v) && v >= -1 && v <= 5 : ['build', 'asian', 'african', 'jaw', 'nose', 'eye', 'brow', 'lip'].includes(k) && num(v) && Math.abs(v) <= 2)));
 function checkCustom(s: Save) {
   if (!rec(s.edits) || !rec(s.growth) || !rec(s.stars) || !num(...Object.values(s.stars))) fail('編集の内容');
   for (const [id, e] of Object.entries(s.edits)) {
     if (!ids.has(id) || !rec(e)) fail('編集したチーム');
     for (const v of [e.name, e.code]) if (v !== undefined && (typeof v !== 'string' || !v || v.length > 14)) fail('チームの名前');
     for (const k of [e.kit, e.away]) if (k !== undefined && (!rec(k) || !(['shirt', 'shorts', 'socks', 'accent', 'num'] as const).every((c) => color.test(String(k[c]))))) fail('ユニフォーム');
-    for (const p of Object.values(e.p ?? {})) if (!rec(p) || (p.name !== undefined && (typeof p.name !== 'string' || !p.name || p.name.length > 14)) || STATS.some((k) => p[k] !== undefined && !(num(p[k]) && p[k]! >= 1 && p[k]! <= 99)) || [[p.skin, 5], [p.hair, 4]].some(([v, n]) => v !== undefined && !(Number.isInteger(v) && v >= 0 && v < n!))) fail('編集した選手');
+    for (const p of Object.values(e.p ?? {})) if (!rec(p) || (p.name !== undefined && (typeof p.name !== 'string' || !p.name || p.name.length > 14)) || STATS.some((k) => p[k] !== undefined && !(num(p[k]) && p[k]! >= 1 && p[k]! <= 99)) || [[p.skin, 6], [p.hair, 4]].some(([v, n]) => v !== undefined && !(Number.isInteger(v) && v >= 0 && v < n!)) || !okLook(p.look)) fail('編集した選手');
   }
   for (const [id, g] of Object.entries(s.growth)) if (!ids.has(id) || !rec(g) || !num(g.pt) || !rec(g.up) || !Object.values(g.up).every((u) => Array.isArray(u) && u.length === 5 && num(...u))) fail('育成の内容');
   const c = s.career;
   if (!c) return;
-  if (typeof c.name !== 'string' || !c.name || c.name.length > 14 || !ids.has(c.country) || !ids.has(c.club) || !['DF', 'MF', 'FW'].includes(c.pos) || !num(c.no, c.age, c.season, c.pts, c.call, c.skin, c.hair, c.half, c.apps, c.goals, c.assists, c.caps, c.titles, c.sum, ...STATS.map((k) => c[k])) || !Array.isArray(c.log)) fail('マイ選手');
+  if (typeof c.name !== 'string' || !c.name || c.name.length > 14 || !ids.has(c.country) || !ids.has(c.club) || !['DF', 'MF', 'FW'].includes(c.pos) || !num(c.no, c.age, c.season, c.pts, c.call, c.skin, c.hair, c.half, c.apps, c.goals, c.assists, c.caps, c.titles, c.sum, ...STATS.map((k) => c[k])) || !Array.isArray(c.log) || !okLook(c.look)) fail('マイ選手');
   checkComp(c.comp, c.world ? 'cup' : 'league');
   if (!c.comp || c.comp.me !== (c.world ? c.country : c.club)) fail('マイ選手の大会');
 }

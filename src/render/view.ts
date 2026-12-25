@@ -3,7 +3,9 @@ import { HL, HW } from '../sim/const.ts';
 import type { Match } from '../sim/match.ts';
 import { clamp, hyp } from '../sim/util.ts';
 import { PlayersView } from './players.ts';
-import { buildStadium, disposeTree, SUN, VENUES, type GrassId } from './stadium.ts';
+import { flagUrl } from '../data/flags.ts';
+import type { Level } from './quality.ts';
+import { buildStadium, crowdMotion, disposeTree, SUN, VENUES, type GrassId } from './stadium.ts';
 
 const BALL_R = 0.17;
 export const CURSOR_COLORS = ['#ffe03a', '#ff6f91'];
@@ -34,6 +36,11 @@ export class View {
   private time = 0;
   /** タイトル画面などでゆっくり回り込む */
   attract = false;
+  /** 練習で目指す場所 */
+  mark: { x: number; z: number } | null = null;
+  private markMesh!: THREE.Mesh;
+  private level: Level = 'high';
+  private crowd = 0.2;
   /** 1=会場全体を見渡す、0=試合の視点 */
   wide = 0;
 
@@ -70,6 +77,7 @@ export class View {
     };
     this.blob = flat(new THREE.CircleGeometry(0.24, 20), '#04180a', 0.5, 0.03);
     this.land = flat(new THREE.RingGeometry(0.62, 0.78, 28), '#ffffff', 0.65, 0.03);
+    this.markMesh = flat(new THREE.RingGeometry(1.1, 1.6, 36), '#ffce2e', 0.95, 0.035);
     for (const col of CURSOR_COLORS) {
       const r = flat(new THREE.RingGeometry(0.6, 0.78, 32), col, 0.95, 0.035);
       const tri = new THREE.Mesh(new THREE.CircleGeometry(0.34, 3).rotateX(-Math.PI / 2), r.material as THREE.Material);
@@ -88,12 +96,26 @@ export class View {
   setVenue(venue: number, grass: GrassId) {
     const m = this.match!;
     if (this.stadium) { this.scene.remove(this.stadium); disposeTree(this.stadium); }
-    this.stadium = buildStadium([m.teams[0].data.kit.shirt, (m.opts.useAway ? m.teams[1].data.away : m.teams[1].data.kit).shirt], VENUES[venue], grass);
+    this.stadium = buildStadium([m.teams[0].data.kit.shirt, (m.opts.useAway ? m.teams[1].data.away : m.teams[1].data.kit).shirt], m.teams.map((t) => flagUrl(t.data.id)), VENUES[venue], grass);
     this.scene.add(this.stadium);
+    this.thinCrowd();
+  }
+  /** 軽い=影なし・観客少なめ、標準=足元だけの影、きれい=本物の影と動く観客 */
+  setQuality(q: Level) {
+    this.level = q;
+    this.sun.castShadow = q === 'high';
+    this.players.blobs.visible = q === 'mid';
+    this.thinCrowd();
+    this.resize(this.size[0], this.size[1]);
+  }
+  private size: [number, number] = [1, 1];
+  private thinCrowd() {
+    this.stadium?.traverse((o) => { if (o.userData.crowd) (o as THREE.InstancedMesh).count = Math.floor(o.userData.crowd * (this.level === 'low' ? 0.45 : this.level === 'mid' ? 0.75 : 1)); });
   }
 
   resize(w: number, h: number) {
-    this.gl.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.size = [w, h];
+    this.gl.setPixelRatio(Math.min(devicePixelRatio, { low: 1, mid: 1.5, high: 2 }[this.level]));
     this.gl.setSize(w, h, false);
     this.cam.aspect = w / h;
     // 縦長・正方形に近い画面では画角を広げ、横に見える範囲を保つ
@@ -105,6 +127,10 @@ export class View {
     const m = this.match;
     if (!m) return;
     this.time += dt;
+    this.crowd += ((m.phase === 'goal' ? 1 : 0.16) - this.crowd) * Math.min(1, dt * 4);
+    crowdMotion.time.value = this.time * 2; crowdMotion.wave.value = this.level === 'high' ? this.crowd : 0;
+    this.markMesh.visible = !!this.mark;
+    if (this.mark) { this.markMesh.position.x = this.mark.x; this.markMesh.position.z = this.mark.z; this.markMesh.scale.setScalar(1 + Math.sin(this.time * 6) * 0.08); }
     const b = m.ball, cut = m.phase === 'ready' && m.phaseT < 0.05;
     this.players.update(m, alpha, dt, this.time);
     const bx = b.ox + (b.x - b.ox) * alpha, by = b.oy + (b.y - b.oy) * alpha, bz = b.oz + (b.z - b.oz) * alpha;
@@ -122,6 +148,7 @@ export class View {
     this.land.visible = showLand;
     for (const t of [0, 1]) {
       const r = this.rings[t], c = m.p[m.ctrl[t].cur];
+      if (m.hideCursor) { r.visible = false; continue; }
       r.visible = m.teams[t].human && !!c && !c.off && m.phase !== 'goal' && !this.attract && this.wide < 0.3;
       if (r.visible) { const q = this.players.pos[c.id]; r.position.x = q.x; r.position.z = q.z; r.rotation.y = -c.face; }
     }
@@ -134,9 +161,11 @@ export class View {
     const r = m.phase === 'ready' ? m.restart : null, gx = r ? HL * m.dir[r.team] : 0;
     const wide = !!r && (r.type === 'corner' || (r.type === 'freekick' && Math.abs(gx - r.x) < 36));
     if (wide) { tx = clamp((bx + gx) / 2, -HL + 12, HL - 12); tz = bz * 0.42 + 1; }
-    const k = cut ? 1 : 1 - Math.exp(-(sc ? 3 : 4.2) * dt);
+    const k = cut || m.noClock && !m.noOffside ? 1 : 1 - Math.exp(-(sc ? 3 : 4.2) * dt);
     this.look.x += (tx - this.look.x) * k; this.look.z += (tz - this.look.z) * k;
-    this.zoom += ((sc ? 1 : wide ? -0.32 : 0) - this.zoom) * (cut ? 1 : 1 - Math.exp(-2.5 * dt));
+    const pk = m.noClock && !m.noOffside; // PK戦はゴール前に寄る
+    if (pk) { tx = HL - 9; tz = 0; }
+    this.zoom += ((pk ? 0.5 : sc ? 1 : wide ? -0.32 : 0) - this.zoom) * (cut ? 1 : 1 - Math.exp(-2.5 * dt));
     const h = 24 - this.zoom * 12, dist = 34 - this.zoom * 17;
     const sway = this.attract ? Math.sin(this.time * 0.12) * 14 : 0;
     // 奥のサイドではほんの少し視線を上げ、スタンドも画面に入れる

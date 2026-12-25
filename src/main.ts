@@ -4,10 +4,14 @@ import { ACTIONS, Input, keyName, padName, type Action } from './input/input.ts'
 import { GRASSES, VENUES, type GrassId } from './render/stadium.ts';
 import { View } from './render/view.ts';
 import { DT, MAX_SUBS } from './sim/const.ts';
+import { DRILLS, Drill } from './modes/drill.ts';
+import { Shootout } from './modes/pk.ts';
+import { QualityCtl } from './render/quality.ts';
 import { Match } from './sim/match.ts';
 import { Touch } from './input/touch.ts';
-import { DEFAULT_POS, saveSettings, settings } from './settings.ts';
+import { DEFAULT_POS, saveSettings, settings, type SkillId } from './settings.ts';
 import { layoutStage, stage } from './ui/stage.ts';
+import { flagImg } from './data/flags.ts';
 import type { PlayerData, TeamData } from './sim/types.ts';
 import { esc, Nav } from './ui/dom.ts';
 import { Hud } from './ui/hud.ts';
@@ -24,17 +28,20 @@ try { view = new View(document.getElementById('view') as HTMLCanvasElement); } c
   throw e;
 }
 
+const quality = new QualityCtl(view);
 let match: Match;
+let pk: Shootout | null = null;
+let drill: Drill | null = null;
 let live = false; // true=自分の試合、false=背景のデモ
 let paused = false;
-const pick = { home: 0, away: 1, half: 5, venue: Math.floor(Math.random() * VENUES.length), grass: 'stripe' as GrassId };
+const pick = { home: 0, away: 1, half: 5, venue: Math.floor(Math.random() * VENUES.length), grass: 'stripe' as GrassId, pk: false };
 pick.grass = VENUES[pick.venue].grass;
 const INTRO = 3.2;
 let intro = 0; // 試合前に会場を見渡す残り時間
 
 // ───────── 画面 ─────────
 function demo() {
-  live = false; paused = false;
+  live = false; paused = false; pk = null; drill = null; view.mark = null;
   match = new Match({ teams: [TEAMS[0], TEAMS[1 + Math.floor(Math.random() * (TEAMS.length - 1))]], halfMinutes: 5, humans: [false, false], useAway: false });
   intro = 0; view.wide = 0; view.attract = true; view.setMatch(match, pick.venue, pick.grass); hud.clear();
 }
@@ -42,9 +49,10 @@ function title() {
   if (live || !match) demo();
   ui.show(`<section class="screen title"><h1 class="logo">ELEVEN<br>ODYSSEY<small>イレブン・オデッセイ</small></h1>
     <div class="menu"><button class="btn primary" data-nav="play"><span>試合をする</span></button>
+    <button class="btn" data-nav="pk"><span>PK戦</span></button><button class="btn" data-nav="drill"><span>操作練習</span></button>
     <button class="btn" data-nav="config"><span>設定</span></button>
     <span class="keys" ${input.device === 'touch' ? 'hidden' : ''}>矢印キー／スティックで選び、<kbd>${esc(keyName(input.bind.key.pass))}</kbd><kbd>${esc(padName(input.bind.pad.pass))}</kbd>で決定</span></div></section>`,
-  { play: setup, config: () => config(title) }, null);
+  { play: () => { pick.pk = false; setup(); }, pk: () => { pick.pk = true; setup(); }, drill: drills, config: () => config(title) }, null);
 }
 const avg = (t: TeamData, k: 'spd' | 'sht' | 'pas' | 'def' | 'sta') => {
   const l = t.lineup.map((n) => t.players.find((p) => p.no === n)!).filter((p) => (k === 'sht' ? p.pos !== 'GK' && p.pos !== 'DF' : k === 'def' ? p.pos !== 'FW' : p.pos !== 'GK'));
@@ -55,7 +63,7 @@ function setup() {
     const t = TEAMS[pick[id]], away = id === 'away' && clash();
     const kit = away ? t.away : t.kit;
     const dark = lum(kit.shirt) > 0.62 ? kit.shorts : kit.shirt;
-    return `<button class="side" data-nav="${id}" style="--c:${lum(dark) > 0.62 ? '#3a4660' : dark};--a:${kit.shirt === dark ? kit.accent : kit.shirt}"><span>${who}</span><strong>${esc(t.name)}</strong>
+    return `<button class="side" data-nav="${id}" style="--c:${lum(dark) > 0.62 ? '#3a4660' : dark};--a:${kit.shirt === dark ? kit.accent : kit.shirt}"><span>${who}</span><strong>${esc(t.name)}</strong>${flagImg(t.id)}
       <div class="bars">${([['spd', '速さ'], ['sht', 'シュート'], ['pas', 'パス'], ['def', '守備'], ['sta', '体力']] as const).map(([k, n]) => `<div>${n}<i style="--v:${(avg(t, k) - 40) * 1.7}%"></i></div>`).join('')}</div>
       <span>フォーメーション ${esc(t.formation)}</span></button>`;
   };
@@ -64,13 +72,14 @@ function setup() {
     do pick[id] = (pick[id] + 1) % TEAMS.length; while (pick[id] === pick[o]);
     setup();
   };
-  const h: Record<string, () => void> = { home: cyc('home'), away: cyc('away'), go: kickoff, back: title, venue };
+  const h: Record<string, () => void> = { home: cyc('home'), away: cyc('away'), go: () => (pick.pk ? startPk() : kickoff()), back: title, venue };
+  const skill = choice(h, 'skill', '強さ', settings.skill, SKILL_NAMES, (v) => { settings.skill = v; saveSettings(); setup(); });
   for (const n of [3, 5, 7, 10]) h[`m${n}`] = () => { pick.half = n; setup(); };
-  ui.show(`<section class="screen setup"><h2>試合の準備</h2><div class="versus">${side('home', 'あなた（決定で変更）')}<b>VS</b>${side('away', '相手（決定で変更）')}</div>
-    <div class="row"><span>試合時間（前後半それぞれ）</span>${[3, 5, 7, 10].map((n) => `<button class="btn ${pick.half === n ? 'on' : ''}" data-nav="m${n}"><span>${n}分</span></button>`).join('')}
-    <button class="btn" data-nav="venue"><span>会場：${esc(VENUES[pick.venue].name)}</span></button>
-    <div class="row end"><button class="btn" data-nav="back"><span>もどる</span></button><button class="btn primary" data-nav="go"><span>キックオフ</span></button></div></div></section>`, h, title, document.querySelector('.setup') ? undefined : 'go');
+  ui.show(`<section class="screen setup"><h2>${pick.pk ? 'PK戦の準備' : '試合の準備'}</h2><div class="versus">${side('home', 'あなた（決定で変更）')}<b>VS</b>${side('away', '相手（決定で変更）')}</div>
+    <div class="row opts">${skill}${pick.pk ? '' : `<div class="row"><span class="lab">前後半</span>${[3, 5, 7, 10].map((n) => `<button class="btn ${pick.half === n ? 'on' : ''}" data-nav="m${n}"><span>${n}分</span></button>`).join('')}</div>`}
+    <button class="btn" data-nav="venue"><span>会場：${esc(VENUES[pick.venue].name)}</span></button><div class="row end"><button class="btn" data-nav="back"><span>もどる</span></button><button class="btn primary" data-nav="go"><span>${pick.pk ? 'はじめる' : 'キックオフ'}</span></button></div></div></section>`, h, title, document.querySelector('.setup') ? undefined : 'go');
 }
+const SKILL_NAMES: [SkillId, string][] = [['easy', '弱い'], ['normal', '普通'], ['hard', '強い']];
 /** 会場と芝を、実際の3D表示を見ながら選ぶ */
 function venue() {
   view.wide = 1;
@@ -92,12 +101,53 @@ function clash() {
   return Math.hypot(...a.map((v, i) => v - b[i])) < 0.5;
 }
 function kickoff() {
-  match = new Match({ teams: [TEAMS[pick.home], TEAMS[pick.away]], halfMinutes: pick.half, humans: [true, false], skill: 'normal', useAway: clash() });
+  match = new Match({ teams: [TEAMS[pick.home], TEAMS[pick.away]], halfMinutes: pick.half, humans: [true, false], skill: settings.skill, useAway: clash() });
+  pk = null; drill = null; view.mark = null; quality.settle();
   live = true; paused = false; view.attract = false; intro = INTRO; view.wide = 1;
   view.setMatch(match, pick.venue, pick.grass); hud.build(match); ui.clear();
-  hud.say(VENUES[pick.venue].name, `${TEAMS[pick.home].name}　対　${TEAMS[pick.away].name}`, '', 2.2);
+  hud.say(VENUES[pick.venue].name, `${TEAMS[pick.home].name}　対　${TEAMS[pick.away].name}`, '', 2.2, [TEAMS[pick.home].id, TEAMS[pick.away].id]);
+}
+function startPk() {
+  pk = new Shootout({ teams: [TEAMS[pick.home], TEAMS[pick.away]], halfMinutes: 5, humans: [true, false], skill: settings.skill, useAway: clash() });
+  begin(pk.m);
+  hud.say('PK戦', `先に蹴るのは${TEAMS[pk.team ? pick.away : pick.home].name}`, '', 1.8);
+}
+/** 会場を見渡す場面なしで始める */
+function begin(m: Match) {
+  match = m; live = true; paused = false; view.attract = false; intro = 0; view.wide = 0; hold = true;
+  view.setMatch(m, pick.venue, pick.grass); quality.settle(); hud.build(m); ui.clear();
+}
+function pkEnd() {
+  const s = pk!, g = s.results.map((l) => l.filter(Boolean).length);
+  ui.show(`<section class="screen over"><h2>${s.winner === 0 ? '勝利！' : '敗戦'}</h2><div class="panel"><div class="score"><span>${flagImg(TEAMS[pick.home].id)}${esc(TEAMS[pick.home].name)}</span><b>${g[0]} - ${g[1]}</b><span>${flagImg(TEAMS[pick.away].id)}${esc(TEAMS[pick.away].name)}</span></div>
+    <div class="score pkr"><span>${marks(s.results[0])}</span><span></span><span>${marks(s.results[1])}</span></div></div><div class="row"><button class="btn" data-nav="title"><span>タイトルへ</span></button><button class="btn" data-nav="setup"><span>設定を変える</span></button><button class="btn primary" data-nav="again"><span>もう一度</span></button></div></section>`,
+  { title, setup: () => { demo(); setup(); }, again: startPk }, null, 'again');
+}
+const marks = (l: boolean[], pad = 0) => [...l.map((v) => `<i class="${v ? 'o' : 'x'}"></i>`), ...Array(Math.max(0, pad - l.length)).fill('<i></i>')].join('');
+const KEY_OF: Record<string, Action> = { Shift: 'dash', Z: 'pass', X: 'shoot', C: 'through', V: 'long' };
+const TOUCH_OF: Record<string, string> = { A: '「パス」', B: '「ロング」', X: '「シュート」', Y: '「スルー」', RB: '「ダッシュ」' };
+function drills() {
+  const h: Record<string, () => void> = { back: title };
+  DRILLS.forEach((d) => { h[d.id] = () => startDrill(d.id); });
+  ui.show(`<section class="screen over"><h2>操作練習</h2><div class="menu wide">${DRILLS.map((d, i) => `<button class="btn ${i ? '' : 'primary'}" data-nav="${d.id}"><span>${d.name}</span></button>`).join('')}</div><button class="btn" data-nav="back"><span>もどる</span></button></section>`, h, title);
+}
+function startDrill(id: string) {
+  pk = null;
+  drill = new Drill(DRILLS.find((d) => d.id === id)!);
+  begin(drill.m);
+}
+function drillEnd() {
+  const i = DRILLS.indexOf(drill!.def), next = DRILLS[i + 1];
+  ui.show(`<section class="screen over"><h2>クリア！</h2><p>${drill!.def.name}ができるようになりました。</p><div class="menu"><button class="btn primary" data-nav="next"><span>次へ：${next.name}</span></button><button class="btn" data-nav="again"><span>もう一度</span></button><button class="btn" data-nav="list"><span>練習を選ぶ</span></button><button class="btn" data-nav="title"><span>タイトルへ</span></button></div></section>`,
+    { next: () => startDrill(next.id), again: () => startDrill(drill!.def.id), list: () => { demo(); drills(); }, title }, null, 'next');
 }
 function pause() {
+  if (live && !ui.open && (pk || drill)) {
+    paused = true;
+    ui.show(`<section class="screen over"><h2>一時停止</h2><div class="menu"><button class="btn primary" data-nav="go"><span>もどる</span></button>${drill ? '<button class="btn" data-nav="list"><span>練習を選ぶ</span></button>' : ''}<button class="btn" data-nav="config"><span>設定</span></button><button class="btn" data-nav="quit"><span>タイトルへ</span></button></div></section>`,
+      { go: resume, list: () => { demo(); drills(); }, config: () => config(pause2), quit: title }, resume, 'go');
+    return;
+  }
   if (!live || match.phase === 'halftime' || match.phase === 'fulltime') return;
   paused = true;
   ui.show(`<section class="screen over"><h2>一時停止</h2><div class="menu"><button class="btn primary" data-nav="go"><span>試合にもどる</span></button>
@@ -105,6 +155,7 @@ function pause() {
   { go: resume, subs: () => subs(pause), config: () => config(pause), stats: () => ui.show(`<section class="screen over"><h2>試合データ</h2>${statsHtml()}<button class="btn" data-nav="b"><span>もどる</span></button></section>`, { b: pause }, pause),
     quit: () => ui.show('<section class="screen over"><h2>試合をやめますか？</h2><p>この試合の結果は残りません。</p><div class="menu"><button class="btn" data-nav="no"><span>つづける</span></button><button class="btn primary" data-nav="yes"><span>やめてタイトルへ</span></button></div></section>', { no: pause, yes: title }, pause, 'no') }, resume, 'go');
 }
+const pause2 = () => { ui.clear(); pause(); };
 function resume() { paused = false; ui.clear(); }
 
 function subs(back: () => void, out = -1) {
@@ -129,7 +180,7 @@ function statsHtml() {
   const row = (n: string, x: number, y: number, u = '') => { const s = x + y || 1; return `<div><span class="l"><span>${x}${u}</span><i style="--v:${(x / s) * 78}%"></i></span><span>${n}</span><span class="r"><span>${y}${u}</span><i style="--v:${(y / s) * 78}%"></i></span></div>`; };
   const pa = Math.round((a.poss / poss) * 100), rate = (s: typeof a) => Math.round((s.passOk / (s.passes || 1)) * 100);
   const goals = (t: number) => `<div>${match.goals.filter((g) => g.team === t).map((g) => `${esc(g.name)}${g.own ? '（OG）' : ''} ${g.min}分`).join('<br>')}</div>`;
-  return `<div class="panel"><div class="score"><span>${esc(match.teams[0].data.name)}</span><b>${a.goals} - ${b.goals}</b><span>${esc(match.teams[1].data.name)}</span></div><div class="scorers">${goals(0)}${goals(1)}</div>
+  return `<div class="panel"><div class="score"><span>${flagImg(match.teams[0].data.id)}${esc(match.teams[0].data.name)}</span><b>${a.goals} - ${b.goals}</b><span>${flagImg(match.teams[1].data.id)}${esc(match.teams[1].data.name)}</span></div><div class="scorers">${goals(0)}${goals(1)}</div>
     <div class="stats">${row('ボール支配率', pa, 100 - pa, '%')}${row('シュート', a.shots, b.shots)}${row('枠内シュート', a.onTarget, b.onTarget)}${row('パス成功率', rate(a), rate(b), '%')}${row('コーナーキック', a.corners, b.corners)}${row('ファウル', a.fouls, b.fouls)}${row('オフサイド', a.offsides, b.offsides)}${row('警告', a.yellow, b.yellow)}${row('退場', a.red, b.red)}</div></div>`;
 }
 function halftime() {
@@ -150,6 +201,7 @@ function config(back: () => void) {
   const h: Record<string, () => void> = { back, keys: () => keys(() => config(back)), edit: () => editPad(() => config(back)) };
   const redo = () => { saveSettings(); config(back); };
   const rows = [
+    choice(h, 'q', '画質', settings.quality, [['auto', '自動'], ['low', '軽い'], ['mid', '標準'], ['high', 'きれい']], (v) => { settings.quality = v; quality.apply(); redo(); }),
     choice(h, 'touch', 'スマホの操作', settings.touch, [['puni', 'なぞり操作'], ['pad', '画面のコントローラー']], (v) => { settings.touch = v; redo(); }),
   ];
   const how = settings.touch === 'puni' ? '左半分をなぞると移動、大きく倒すとダッシュ。右半分はタップでパス、長押しでシュート、上へはじくとスルーパス、横へはじくとロングパス。' : '左のスティックで移動、右のボタンでパスやシュート。スティックを端まで倒してもダッシュします。';
@@ -197,6 +249,7 @@ addEventListener('resize', fit);
 touch.onPause = () => pause();
 
 let last = performance.now(), acc = 0;
+let drawDt = 0;
 let hold = false; // メニューで押したボタンが試合に伝わらないよう、離すまで無視する
 function readPad() {
   const p = input.read();
@@ -206,7 +259,9 @@ function readPad() {
 function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000);
+  const prev = last;
   last = now;
+  quality.measure(now - prev > 0 ? (now - prev) / 1000 : 0);
   input.poll(dt);
   if (ui.open) hold = true;
   const run = !paused && (!live || !ui.open);
@@ -220,7 +275,9 @@ function frame(now: number) {
     while (acc >= DT) {
       acc -= DT;
       const before = match.phase;
-      match.step([live ? readPad() : null, null]);
+      if (pk) pk.step([readPad(), null]);
+      else if (drill) drill.step(readPad());
+      else match.step([live ? readPad() : null, null]);
       if (live) {
         for (const e of match.events) hud.event(e, match);
         if (match.phase !== before && match.phase === 'halftime') { setTimeout(() => { if (match.phase === 'halftime') halftime(); }, 1100); hud.say('前半終了', '', '', 1.1); }
@@ -230,13 +287,31 @@ function frame(now: number) {
       match.events.length = 0;
     }
   }
-  touch.update(live && !ui.open && input.device === 'touch', live && match.attacking(0), editing);
-  view.render(run ? acc / DT : 1, run ? dt : 0);
+  if (pk && live && !ui.open) {
+    const n = Math.max(5, pk.results[0].length, pk.results[1].length), row = (t: 0 | 1) => `<div class="${pk!.team === t ? 'now' : ''}">${flagImg(match.teams[t].data.id)}<b>${esc(match.teams[t].data.code)}</b><span class="pkm">${marks(pk!.results[t].slice(-5), n > 5 ? 0 : 5)}</span></div>`;
+    hud.panel(`${row(0)}${row(1)}<p>${pk.team === 0 ? '上下に倒して狙い、シュートを長押しして離す' : '蹴られる瞬間に、上か下へ倒して飛ぶ'}</p>`);
+    if (pk.winner >= 0) pkEnd();
+  }
+  if (drill && live && !ui.open) {
+    const d = drill.def, dev = input.device === 'touch' ? settings.touch : input.device;
+    // 割り当てを変えていても正しいキー名で案内する
+    const how = dev === 'puni' ? d.how.puni : dev === 'key' ? d.how.key.replace(/Shift|[ZXCV](?![a-z])/g, (c) => keyName(input.bind.key[KEY_OF[c]])) : input.device === 'touch' ? d.how.pad.replace(/[ABXY](?![a-z])|RB/g, (c) => TOUCH_OF[c]) : d.how.pad;
+    hud.panel(`<div class="now"><b>${d.name}</b>${d.goal ? `<span>${drill.count} / ${d.goal}</span>` : `<span>${drill.count}得点</span>`}${drill.last === 'ok' ? '<em>成功！</em>' : drill.last === 'ng' ? '<em class="ng">もう一度</em>' : ''}</div><p>${esc(how)}</p>`);
+    view.mark = drill.mark;
+    if (drill.clear) drillEnd();
+  }
+  touch.update(live && !ui.open && input.device === 'touch', live && (pk ? pk.team === 0 : match.attacking(0)), editing);
+  touch.el.classList.toggle('nohint', !!pk);
+  drawDt += run ? dt : 0;
+  if (quality.shouldDraw(now)) { view.render(run ? acc / DT : 1, drawDt); drawDt = 0; }
   if (live) hud.update(match, view, input, run ? dt : 0);
 }
 fit();
 title();
 requestAnimationFrame(frame);
 
+declare const __SW__: boolean;
+if (__SW__ && import.meta.env.PROD && 'serviceWorker' in navigator) addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => { /* 保存なしでも遊べる */ }); });
+
 // 自動テストから状態を見るための口
-Object.assign(window, { __eo: { get match() { return match; }, view, input, touch, settings } });
+Object.assign(window, { __eo: { get match() { return match; }, view, input, touch, settings, quality, get pk() { return pk; }, get drill() { return drill; } } });

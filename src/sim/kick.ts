@@ -43,7 +43,7 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
   }
   // オフサイドの位置にいる味方を記録
   m.offside = [];
-  if (!r || r.type === 'freekick' || r.type === 'penalty' || r.type === 'kickoff') {
+  if (!m.noOffside && (!r || r.type === 'freekick' || r.type === 'penalty' || r.type === 'kickoff')) {
     const line = m.offsideLine(p.team);
     for (const q of m.mates(p.team)) if (q !== p && q.x * d > line + 0.25) m.offside.push(q.id);
   }

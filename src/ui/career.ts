@@ -30,7 +30,7 @@ export function careerNew(d: CareerDeps, first = 'go') {
   h.country = () => d.pickTeam('めざす代表', form.country, d.nations, (t) => { form.country = t.id; redo(); }, redo);
   h.club = () => d.pickTeam('入るクラブ', form.club, CLUB_LIST, (t) => { form.club = t.id; redo(); }, redo);
   h.go = () => { save.career = newCareer({ ...form, name: form.name || '主人公', skill: settings.skill }, seed()); commit(); d.done(); };
-  h.face = () => faceScreen(d.ui, '自分の顔', () => ({ team: form.country, no: 0, name: form.name || '主人公', skin: form.skin, hair: form.hair, look: form.look, from: form.country, kit: teamOf(form.club).kit }), (v) => { Object.assign(form, v); }, () => careerNew(d, 'face'));
+  h.face = () => faceScreen(d.ui, '自分の顔', () => ({ team: form.country, no: 0, name: form.name || '主人公', skin: form.skin, hair: form.hair, look: form.look, from: form.country, pos: form.pos, kit: teamOf(form.club).kit }), (v) => { Object.assign(form, v); }, () => careerNew(d, 'face'));
   h['no-'] = () => { form.no = form.no <= 1 ? 99 : form.no - 1; redo(); }; h['no+'] = () => { form.no = form.no >= 99 ? 1 : form.no + 1; redo(); };
   d.ui.show(`<section class="screen over comp cset"><div class="head"><h2>マイ選手を作る</h2><span class="grow"></span>${btn('back', 'もどる')}${btn('go', 'はじめる', 'primary')}</div><div class="list body conf">
     <div class="ed-head">${faceSvg(form.skin, form.hair, teamOf(form.club).kit.shirt)}<label>名前<input data-in="name" maxlength="14" placeholder="主人公" value="${esc(form.name)}"></label><div class="row"><span>背番号 ${form.no}</span>${btn('no-', '−')}${btn('no+', '＋')}</div>${btn('face', '顔を作る')}</div>
@@ -46,7 +46,7 @@ export function careerNew(d: CareerDeps, first = 'go') {
 export function careerBody(c: Career, h: H, d: CareerDeps, redo: () => void): string {
   const p = { ...c } as unknown as PlayerData, avg = c.apps ? (c.sum / c.apps).toFixed(1) : '－', line = (n: string, v: string | number) => `<div><span>${n}</span><b>${v}</b></div>`;
   const rows = STAT.map(([k, n], i) => { h[`u${i}`] = () => { if (trainMe(c, i)) { commit(); redo(); } }; const q = cost(c[k]); return `<div class="stat"><span>${n}</span><i style="--v:${c[k]}%"></i><b>${c[k]}</b>${btn(`u${i}`, c[k] >= 99 ? '上限' : `＋1　${q}pt`, '', c[k] >= 99 || c.pts < q)}</div>`; }).join('');
-  h.face = () => faceScreen(d.ui, `${esc(c.name)}の顔`, () => ({ team: c.country, no: 0, name: c.name, skin: c.skin, hair: c.hair, look: c.look, from: c.country, kit: teamOf(c.comp.me).kit }), (v) => { Object.assign(c, v); commit(); }, redo);
+  h.face = () => faceScreen(d.ui, `${esc(c.name)}の顔`, () => ({ team: c.country, no: 0, name: c.name, skin: c.skin, hair: c.hair, look: c.look, from: c.country, pos: c.pos, kit: teamOf(c.comp.me).kit }), (v) => { Object.assign(c, v); commit(); }, redo);
   h.move = () => d.pickTeam('移籍先のクラブ', c.club, CLUB_LIST, (t) => { if (t.id !== c.club) { moveClub(c, t.id, seed()); commit(); } redo(); }, redo);
   return `<div class="ed-cols me-cols"><div class="ed-one"><div class="ed-head">${faceSvg(c.skin, c.hair, teamOf(c.comp.me).kit.shirt)}<div><strong>${esc(c.name)}</strong><span>${c.pos}　${c.age}歳　総合${overall(p)}</span></div><div class="pt"><b>${c.pts}</b>pt</div></div>${rows}</div>
     <div class="ed-one"><div class="call"><span>${flagImg(c.country)}代表の評価</span><i style="--v:${c.call}%"></i><b>${c.call}</b></div><p class="note">${c.world ? '代表として世界大会を戦っています。' : c.call >= CALL ? '代表入り決定！ シーズンの後に世界大会があります。' : `シーズンの終わりに${CALL}あれば、代表に選ばれます。`}</p>

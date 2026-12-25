@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import type { Kit, Look } from '../sim/types.ts';
+import type { Kit, Look, PlayerData, Pos } from '../sim/types.ts';
 import { human } from './human.ts';
-import { dress, hashOf } from './players.ts';
-import { lookOf } from './looks.ts';
+import { dress } from './players.ts';
+import { hashOf, lookOf } from './looks.ts';
 
-export interface Who { team: string; no: number; name: string; skin: number; hair: number; look?: Partial<Look>; from?: string; kit: Kit; gk?: boolean }
+export interface Who { team: string; no: number; name: string; pos?: Pos; skin: number; hair: number; look?: Partial<Look>; from?: string; /** チームの全選手（見た目が重ならないように見る） */ mates?: readonly PlayerData[]; kit: Kit; gk?: boolean }
 let made: { gl: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera; body: ReturnType<typeof human>; tex: THREE.CanvasTexture; g: CanvasRenderingContext2D } | null = null;
-const FACE = 256, W = 360, H = 400;
+const FACE = 512, W = 540, H = 600;
 function make() {
   const cv = document.createElement('canvas'), nums = document.createElement('canvas'); cv.width = cv.height = FACE; nums.width = nums.height = 4;
   const gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); gl.setSize(W, H, false);
@@ -20,7 +20,7 @@ function make() {
 export function portrait(w: Who): string {
   try {
     const m = (made ??= make()), seed = hashOf(w.name);
-    dress(m.body, m.g, 0, 0, 0, FACE, { skin: w.skin, hair: w.hair, kit: w.kit, gk: !!w.gk, seed, boot: '#ffffff', num: false, look: lookOf(w.team, w.no, w.skin, w.hair, seed, w.look, w.from) });
+    dress(m.body, m.g, 0, 0, 0, FACE, { skin: w.skin, hair: w.hair, kit: w.kit, gk: !!w.gk, seed, boot: '#ffffff', num: false, look: lookOf(w.team, w, w.mates) });
     m.tex.needsUpdate = true; m.gl.render(m.scene, m.cam);
     return m.gl.domElement.toDataURL('image/png');
   } catch { return ''; } // 3Dを増やせない端末では、見本だけ出さない

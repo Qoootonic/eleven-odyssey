@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { human, HW, paintFace, REGION } from './human.ts';
-import { lookOf } from './looks.ts';
+import { hashOf, lookOf } from './looks.ts';
 import type { Match } from '../sim/match.ts';
 import type { Kit, Look, Player } from '../sim/types.ts';
 import { lum } from '../ui/color.ts';
@@ -8,15 +8,14 @@ import { angDiff, clamp, hyp } from '../sim/util.ts';
 
 const N = 25; // 選手22 + 主審 + 副審2
 const SCALE = 1.36; // 引きの画面でも見分けやすいように少し大きく（人体の身長は1.66）
-const SKIN = ['#f6d2b4', '#eebd94', '#cf9a6b', '#a06f48', '#7a5036', '#573624'];
+const SKIN = ['#f3c9a8', '#eebd94', '#cf9a6b', '#a06f48', '#7a5036', '#573624'];
 const HAIR = ['#17140f', '#4a3222', '#7a5230', '#d9b25c'];
 /** 服の模様の番号（シェーダーと合わせる） */
 const PATS = { stripe: 1, hoop: 2, check: 3, half: 4, sash: 5, sleeve: 6 } as const;
 const REF: Kit = { shirt: '#1d1f24', shorts: '#1d1f24', socks: '#1d1f24', accent: '#e6ff4a', num: '#1d1f24' };
 
 /** 顔の絵を並べる枚数（横×縦）と、1枚の大きさ */
-const FX = 8, FY = 4, FACE = 256;
-export const hashOf = (t: string) => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return h >>> 0; };
+const FX = 8, FY = 4; let FACE = 384;
 
 /** 1人分の色と体つきを入れ、顔を描く */
 export function dress(body: ReturnType<typeof human>, g: CanvasRenderingContext2D, i: number, x: number, y: number, s: number, o: { skin: number; hair: number; kit: Kit; gk: boolean; seed: number; num: boolean; boot: string; look: Look }) {
@@ -27,7 +26,7 @@ export function dress(body: ReturnType<typeof human>, g: CanvasRenderingContext2
   set('boot', o.boot); set('sole', '#2a2d33'); set('hair', hair); set('eye', '#f2efe9');
   body.put(i, HW.morph, look.build, look.asian, look.african, look.jaw);
   body.put(i, HW.morph + 1, look.nose, look.hair + 1, kit.pat ? PATS[kit.pat] : 0, o.num ? 1 : 0);
-  c.set(kit.sub ?? kit.shirt); body.put(i, HW.sub, c.r, c.g, c.b, look.eye);
+  c.set(kit.sub ?? kit.shirt); body.put(i, HW.sub, c.r, c.g, c.b, look.eye); body.put(i, HW.face, look.long, look.ridge, look.lean, o.skin > 1 || look.asian > 0.5 ? 0 : o.hair >= 2 || o.seed % 5 < 2 ? 1 + (o.seed >> 4) % 2 : 0);
   paintFace(g, x, y, s, skin, hair, o.seed, look);
 }
 
@@ -50,6 +49,8 @@ export class PlayersView {
   private tex: THREE.CanvasTexture;
   private vis: Vis[] = [];
   private key = '';
+  private ones: string[] = [];
+  private size: number[] = [];
   /** 描画に使った位置（カーソル表示などで使う） */
   pos: THREE.Vector3[] = [];
 
@@ -67,7 +68,7 @@ export class PlayersView {
   }
 
   /** 画質「軽い」では、体を粗い形で描く */
-  rough(on: boolean) { this.body.rough(on); }
+  rough(on: boolean) { this.body.rough(on); const f = on ? 256 : 384; if (f === FACE && this.faces.width === FX * f) return; FACE = f; this.faces.width = FX * f; this.faces.height = FY * f; this.faceTex.dispose(); this.key = ''; this.ones = []; }
 
   kitOf(m: Match, p: Player): Kit {
     const t = m.teams[p.team];
@@ -82,13 +83,14 @@ export class PlayersView {
     this.key = key;
     const g = this.atlas.getContext('2d')!;
     const fg = this.faces.getContext('2d')!;
-    g.clearRect(0, 0, 1024, 512);
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 104px "Arial Black",Impact,sans-serif';
-    fg.clearRect(0, 0, this.faces.width, this.faces.height);
     for (let i = 0; i < N; i++) {
       const p = m.p[i], kit = p ? this.kitOf(m, p) : REF, gk = p && m.isGK(p), h = hashOf(p ? p.info.name : `審判${i}`);
+      const one = JSON.stringify([p?.info.name, p?.info.no, p?.info.skin, p?.info.hair, p?.info.look, p && m.teams[p.team].data.id, gk, kit]); if (one === this.ones[i]) continue; this.ones[i] = one; // 変わった選手だけ描き直す
+      g.clearRect((i % 8) * 128, Math.floor(i / 8) * 128, 128, 128);
       const skin = p?.info.skin ?? 1, hair = p?.info.hair ?? 0;
-      dress(this.body, fg, i, (i % FX) * FACE, Math.floor(i / FX) * FACE, FACE, { skin, hair, kit, gk: !!gk, seed: h, num: !!p, boot: p ? ['#f6f6f6', '#ff5533', '#20242c', '#d9ff3b'][(p.info.no * 7) % 4] : '#111111', look: lookOf(p ? m.teams[p.team].data.id : '', p?.info.no ?? 0, skin, hair, h, p?.info.look, p?.info.from) });
+      const look = p ? lookOf(m.teams[p.team].data.id, p.info, m.teams[p.team].data.players) : lookOf('', { no: i, name: `審判${i}` }); this.size[i] = SCALE * (1 + (look.tall / 180 - 1) * 1.25); // 身長の差は、遠目でも分かるように少し強める
+      dress(this.body, fg, i, (i % FX) * FACE, Math.floor(i / FX) * FACE, FACE, { skin, hair, kit, gk: !!gk, seed: h, num: !!p, boot: p ? ['#f6f6f6', '#ff5533', '#20242c', '#d9ff3b'][(p.info.no * 7) % 4] : '#111111', look });
       if (p) {
         const x = (i % 8) * 128 + 64, y = Math.floor(i / 8) * 128 + 68;
         if (kit.pat && kit.pat !== 'sleeve') { g.strokeStyle = lum(kit.num) > 0.5 ? '#15181f' : '#f6f7fa'; g.lineWidth = 16; g.lineJoin = 'round'; g.strokeText(String(p.info.no), x, y, 110); } // 模様の上でも読めるようにふちどる
@@ -196,7 +198,7 @@ export class PlayersView {
       this.blobs.setMatrixAt(i, L.makeScale(p?.st === 'slide' || p?.st === 'down' || p?.st === 'dive' ? 1.6 : 1.15, 1, 0.85).setPosition(x + 0.15, 0.025, z));
 
       const o = this.pose(m, p, v, v.w, time, i);
-      R.compose(pv.set(x, y * SCALE, z), q.setFromEuler(e.set(0, Math.PI / 2 - v.face, 0)), one.set(SCALE, SCALE, SCALE)); one.set(1, 1, 1);
+      R.compose(pv.set(x, y * SCALE, z), q.setFromEuler(e.set(0, Math.PI / 2 - v.face, 0)), one.setScalar(this.size[i])); one.set(1, 1, 1);
       node(B, R, 0, o.hip, 0, o.pitch, 0, o.roll);
       bone(i, 'pelvis', B);
       node(T, B, 0, off('pelvis', 'torso', 'y'), 0, 0, o.twist, 0);

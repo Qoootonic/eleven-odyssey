@@ -9,7 +9,7 @@ import * as THREE from 'three';
 
 type V3 = [number, number, number];
 const dir = process.argv[2], read = (f: string) => readFileSync(`${dir}/${f}`, 'utf8');
-const NM = 6; // 変形の数：体格・東アジア系・アフリカ系・あごの幅・鼻の幅・目の大きさ
+const NM = 9; // 変形の数：体格・東アジア系・アフリカ系・あごの幅・鼻の幅・目の大きさ・顔の長さ・鼻の高さ・ほおのこけ具合
 export const BONES = ['pelvis', 'torso', 'neck', 'head', 'uarm0', 'farm0', 'hand0', 'thigh0', 'shin0', 'foot0', 'uarm1', 'farm1', 'hand1', 'thigh1', 'shin1', 'foot1'];
 const NB = BONES.length;
 /** 部位の番号（描画側の色の表と同じ順） */
@@ -25,7 +25,10 @@ const race = ['caucasian', 'asian', 'african'].map((n) => target(`${n}-male-youn
 const body = mix([avg, 0.25], [strong, 0.75], [mean, 1], [target('torso-vshape-incr'), 0.55], [target('hip-scale-horiz-decr'), 0.5], [target('neck-scale-horiz-incr'), 0.35], [target('chin-width-incr'), 0.3], ...['l', 'r'].flatMap((s): [V3[], number][] => [[target(`${s}-eye-scale-incr`), 0.35], [target(`${s}-eye-height2-incr`), 0.45], [target(`${s}-eye-height1-incr`), 0.25], [target(`${s}-eye-height3-incr`), 0.25]]));
 const morphs = [mix([heavy, 0.7], [strong, 0.3], [avg, -1]), mix([race[1], 1], [mean, -1]), mix([race[2], 1], [mean, -1]),
   mix([target('head-square'), 0.5], [target('chin-width-incr'), 0.6], [target('head-oval'), -0.5], [target('chin-width-decr'), -0.6]), mix([target('nose-scale-horiz-incr'), 1], [target('nose-scale-horiz-decr'), -1]),
-  mix(...['l', 'r'].flatMap((s): [V3[], number][] => [[target(`${s}-eye-scale-incr`), 0.35], ...[1, 2, 3].map((k): [V3[], number] => [target(`${s}-eye-height${k}-incr`), 0.35])]))];
+  mix(...['l', 'r'].flatMap((s): [V3[], number][] => [[target(`${s}-eye-scale-incr`), 0.35], ...[1, 2, 3].map((k): [V3[], number] => [target(`${s}-eye-height${k}-incr`), 0.35])])),
+  mix([target('head-scale-vert-incr'), 0.3], [target('head-scale-vert-decr'), -0.3], [target('head-rectangular'), 0.35], [target('head-round'), -0.45]),
+  mix([target('nose-scale-depth-incr'), 0.6], [target('nose-scale-depth-decr'), -0.6], [target('nose-hump-incr'), 0.45]),
+  mix([target('head-fat-decr'), 0.5], [target('head-fat-incr'), -0.5], [target('l-cheek-bones-incr'), 0.5], [target('r-cheek-bones-incr'), 0.5])];
 P.forEach((p, i) => { for (let k = 0; k < 3; k++) p[k] += body[i][k]; });
 
 // ───────── 骨組み。腰の付け根が高さ 0.88m になる大きさにそろえる ─────────
@@ -159,6 +162,10 @@ const neckCut = (v: V) => v.o.y - (NECK - 0.035 - 0.25 * Math.max(0, v.o.z - roo
 const skull = clip(clip(copy(all), (v) => (isArm(v) ? -1 : 1) * 0.1 + 0), (v) => neckCut(v) + 0.012);
 { // 目と口のまわりは細かいまま残す
   const eyeD = (v: V) => Math.hypot(Math.abs(v.o.x) - eyeC.x, (v.o.y - eyeC.y) * 1.3), mouthD = (v: V) => Math.hypot(v.o.x / 2.2, v.o.y - mouthY);
+  // 変形しても口が開かないよう、上下の唇を同じだけ動かす
+  { const lip = skull.v.filter((v) => v.o.z > noseZ - 0.036 && Math.abs(v.o.x) < 0.03 && Math.abs(v.o.y - mouthY) < 0.02), near = lip.filter((v) => Math.abs(v.o.y - mouthY) < 0.005);
+    const col = (v: V, a: number) => { let s = 0, y = 0, z = 0; for (const q of near) { const k = g(q.o.x - v.o.x, 0.005) * g(q.o.y - mouthY, 0.004); s += k; y += k * q.m[a].y; z += k * q.m[a].z; } return s > 1e-6 ? [y / s, z / s] : null; };
+    for (let a = 0; a < NM; a++) { const w = lip.map((v) => { const c = col(v, a), k = g(Math.max(0, Math.abs(v.o.y - mouthY) - 0.003), 0.006); return c ? new THREE.Vector3(v.m[a].x, v.m[a].y + (c[0] - v.m[a].y) * k, v.m[a].z + (c[1] - v.m[a].z) * k * 0.6) : v.m[a]; }); lip.forEach((v, i) => { v.m = [...v.m]; v.m[a] = w[i]; }); } }
   // 口を閉じ、目の下のくぼみをならす
   for (const v of skull.v) if (v.o.z > noseZ - 0.05) { const d = v.o.y - mouthY; if (Math.abs(v.o.x) < 0.03 && Math.abs(d) < 0.02) v.p.y -= Math.sign(d) * Math.min(0.0016, Math.abs(d)) * g(d, 0.009) * g(v.o.x, 0.025); }
   { const nb = skull.v.map(() => new Set<number>()); for (const t of skull.t) for (let i = 0; i < 3; i++) { nb[t[i]].add(t[(i + 1) % 3]); nb[t[i]].add(t[(i + 2) % 3]); }
@@ -169,7 +176,7 @@ const skull = clip(clip(copy(all), (v) => (isArm(v) ? -1 : 1) * 0.1 + 0), (v) =>
   // 見えない奥（目の裏・口の中）は先に取り除く
   const open = biggest(clip(clip(copy(skull), (v) => (eyeD(v) < 0.024 && v.o.z > eyeC.z - 0.07 ? v.o.z - eyeC.z - 0.002 : 0.1)), (v) => (mouthD(v) < 0.03 && Math.abs(v.o.x) < 0.035 && v.o.z > eyeC.z - 0.08 && v.o.y > mouthY - 0.018 ? v.o.z - noseZ + 0.044 : 0.1)));
   const keep = (v: V) => (eyeD(v) < 0.0155 && v.o.z > eyeC.z) || (mouthD(v) < 0.0095 && v.o.z > noseZ - 0.034), locked = open.t.filter((t) => t.every((i) => keep(open.v[i]))).length;
-  const m = slim(open, locked + 1650, 0.02, false, keep); console.log('目と口', locked, '面');
+  const m = slim(open, locked + 2500, 0.02, false, keep); console.log('目と口', locked, '面');
   for (const v of m.v) if (mouthD(v) < 0.02 && v.o.z < noseZ - 0.036 && v.o.z > eyeC.z - 0.08) v.sh = 0.25; // 口の中は暗く
   parts.push(tag(m, R.head));
 }
@@ -221,18 +228,29 @@ const HAIR: { front: number; ear: number; back: number; thick: (y: number, a: nu
   { front: 0.066, ear: 0.004, back: -0.06, thick: (y) => 0.02 + 0.014 * y },
   { front: 0.074, ear: 0.016, back: -0.07, thick: (y) => 0.006 + 0.003 * y },
   { front: 0.07, ear: 0.05, back: -0.02, thick: (y, _a, x) => 0.003 + 0.022 * g(x, 0.04) * y },
+  { front: 0.07, ear: 0.056, back: 0.02, thick: (y, a) => 0.006 + 0.014 * y + 0.006 * g(a, 1.2) * y }, // 6 刈り上げ
+  { front: 0.06, ear: -0.005, back: -0.055, thick: (y) => 0.036 + 0.02 * y }, // 7 大きな巻き毛
+  { front: 0.068, ear: -0.03, back: -0.1, thick: (y) => 0.013 + 0.006 * y }, // 8 編み込み
+  { front: 0.064, ear: 0.014, back: -0.05, thick: (y, a, x) => 0.008 + 0.01 * y + 0.016 * ss(-0.05, 0.05, x) * g(a, 1.4) * y }, // 9 横分け
+  { front: 0.092, ear: 0.014, back: -0.05, thick: (y) => 0.005 + 0.003 * y }, // 10 後退した生え際
+  { front: 0.06, ear: 0.0, back: -0.07, thick: (y) => 0.01 + 0.008 * y }, // 11 前髪を下ろす
+  { front: 0.064, ear: -0.04, back: -0.09, thick: (y) => 0.02 + 0.012 * y }, // 12 長い巻き毛
 ];
+const CURL = (k: number) => k === 3 || k === 7 || k === 12;
+const wide = (y: number, z: number) => Math.max(...all.v.filter((v) => Math.abs(v.o.y - eyeC.y - y) < 0.008 && Math.abs(v.o.z - hc.z - z) < 0.015).map((v) => Math.abs(v.o.x)));
+const earX = 0.071;
+console.log('頭の横幅', [-0.04, -0.02, 0, 0.02, 0.04, 0.06].map((y) => [-0.07, -0.05, -0.03, -0.01, 0.01].map((z) => wide(y, z).toFixed(3)).join(' ')).join(' | '));
 HAIR.forEach((s, k) => {
   const A = (v: V) => Math.abs(Math.atan2(v.o.x, v.o.z - hc.z));
   const line = (v: V) => { const a = A(v) / Math.PI; return a < 0.27 ? s.front - 0.012 * (a / 0.27) ** 2 : a < 0.45 ? s.front - 0.012 + (s.ear - s.front + 0.012) * ss(0.27, 0.42, a) : s.ear + (s.back - s.ear) * ss(0.45, 0.72, a); };
   const h = (v: V) => v.o.y - eyeC.y - line(v), far = (v: V) => Math.hypot(v.o.x, (v.o.z - hc.z) * (v.o.z > hc.z ? 0.8 : 0.35));
   let m = clip(clip(copy(all), (v) => (v.o.y > at.head.y - 0.1 && share(v, /head|neck/) > 0.5 ? 0.1 : -0.1)), h);
-  m = clip(m, (v) => (far(v) < 0.082 ? 0.1 : -0.1)); // 耳をよける
+  m = clip(m, (v) => (far(v) < earX + 0.02 * ss(0.03, 0.05, v.o.y - eyeC.y) ? 0.1 : -0.1)); // 耳をよける（耳の裏も髪にしない）
   m = smooth(m, 4);
-  push(m, (v) => { const e = ss(-0.002, 0.03, h(v)), y = ss(0, 0.11, v.o.y - eyeC.y), a = Math.atan2(v.o.x, v.o.z - hc.z), b = k === 3 ? 0.007 : 0.0025; return 0.002 + e * (s.thick(y, a, v.o.x) + b * Math.sin(v.o.x * (k === 3 ? 210 : 130) + v.o.y * 60) * Math.sin(v.o.z * (k === 3 ? 230 : 90) + v.o.y * 140)); });
-  if (k !== 3) smooth(m, 4); for (const v of m.v) { const l = top + (k === 3 ? 0.02 : k === 5 ? 0.016 : 0.006); if (v.p.y > l) v.p.y = l + (v.p.y - l) * 0.45; }
+  push(m, (v) => { const e = ss(-0.002, 0.03, h(v)), y = ss(0, 0.11, v.o.y - eyeC.y), a = Math.atan2(v.o.x, v.o.z - hc.z), b = CURL(k) ? 0.007 : k === 8 ? 0.004 : 0.0025; return 0.002 + e * (k === 2 || k === 8 || k === 11 || CURL(k) ? 1 : 1 - 0.85 * ss(0.03, -0.005, v.o.y - eyeC.y) * g(Math.abs(a) - 1.5, 0.6)) * (s.thick(y, a, v.o.x) + b * Math.sin(v.o.x * (k === 3 ? 210 : 130) + v.o.y * 60) * Math.sin(v.o.z * (k === 3 ? 230 : 90) + v.o.y * 140)); });
+  if (!CURL(k)) smooth(m, 4); for (const v of m.v) { const l = top + (k === 7 ? 0.04 : k === 3 ? 0.02 : k === 5 || k === 6 ? 0.016 : 0.006); if (v.p.y > l) v.p.y = l + (v.p.y - l) * 0.45; }
   cover(hem(m, 6), (v) => 0.005 + 0.004 * ss(0, 0.02, h(v))); for (const v of m.v) v.sh = 0.86 + 0.2 * ss(0, 0.12, v.o.y - eyeC.y) + 0.07 * Math.sin(v.o.x * 260 + v.o.y * 40);
-  parts.push(tag(slim(m, k === 3 ? 420 : 360, 0.02), R.hair, k + 1));
+  parts.push(tag(slim(m, CURL(k) ? 420 : 320, 0.02), R.hair, k + 1));
   if (k === 4) { const b = new THREE.IcosahedronGeometry(0.034, 1), q = b.attributes.position, ref = m.v.reduce((a, b) => (b.p.z < a.p.z ? b : a)), bv: V[] = []; for (let i = 0; i < q.count; i++) { const n = new THREE.Vector3().fromBufferAttribute(q, i), p = n.clone().multiplyScalar(1).add(new THREE.Vector3(0, eyeC.y + 0.055, hc.z - 0.118)); bv.push({ ...ref, p, o: p, n: n.clone().normalize(), w: BONES.map((x) => +(x === 'head')), m: ref.m, sh: 0.95 }); } parts.push(tag({ v: bv, t: Array.from({ length: q.count / 3 }, (_, i) => [i * 3, i * 3 + 1, i * 3 + 2]) }, R.hair, k + 1)); }
 });
 // 靴：足の形を包む。つま先をまとめるため、なめらかにしてからふくらませる
@@ -266,7 +284,7 @@ for (let k = 0; k < NM; k++) for (const v of V) for (const x of [v.m[k].x, v.m[k
 for (const i of T) { buf.writeUInt16LE(i, o); o += 2; }
 const r5 = (x: number) => +x.toFixed(5);
 writeFileSync(new URL('../src/render/human.data.ts', import.meta.url), `/** MakeHuman の人体データ（CC0 1.0）から scripts/make-body.ts で作ったもの。手で直さない */
-export const HUMAN = { n: ${n}, tris: ${T.length / 3}, fine: ${fine}, bones: ${JSON.stringify(BONES)}, at: ${JSON.stringify(Object.fromEntries(BONES.map((b) => [b, at[b].toArray().map(r5)])))}, inv: ${JSON.stringify(inv.map((m) => m.elements.map(r5)))}, morph: ${JSON.stringify(ms.map(r5))}, eye: ${JSON.stringify(eyeC.toArray().map(r5))}, mouth: ${JSON.stringify([r5(J('oris01').y), r5(J('oris05').y), r5(Math.abs(J('oris03.L', 'tail').x))])}, brow: ${r5(J('oculi01.L', 'tail').y)}, nose: ${JSON.stringify((() => { const l = all.v.filter((v) => Math.abs(v.p.x) < 0.01 && v.p.y > eyeC.y - 0.06 && v.p.y < eyeC.y).sort((a, b) => b.p.z - a.p.z)[0].p; return [r5(l.y), r5(l.z)]; })())}, chin: ${r5(Math.min(...all.v.filter((v) => v.p.z > at.head.z + 0.05 && v.w[3] > 0.9).map((v) => v.p.y)))}, top: ${r5(top)},
+export const HUMAN = { n: ${n}, tris: ${T.length / 3}, fine: ${fine}, styles: ${HAIR.length}, bones: ${JSON.stringify(BONES)}, at: ${JSON.stringify(Object.fromEntries(BONES.map((b) => [b, at[b].toArray().map(r5)])))}, inv: ${JSON.stringify(inv.map((m) => m.elements.map(r5)))}, morph: ${JSON.stringify(ms.map(r5))}, eye: ${JSON.stringify(eyeC.toArray().map(r5))}, mouth: ${JSON.stringify([r5(J('oris01').y), r5(J('oris05').y), r5(Math.abs(J('oris03.L', 'tail').x))])}, brow: ${r5(J('oculi01.L', 'tail').y)}, nose: ${JSON.stringify((() => { const l = all.v.filter((v) => Math.abs(v.p.x) < 0.01 && v.p.y > eyeC.y - 0.06 && v.p.y < eyeC.y).sort((a, b) => b.p.z - a.p.z)[0].p; return [r5(l.y), r5(l.z)]; })())}, chin: ${r5(Math.min(...all.v.filter((v) => v.p.z > at.head.z + 0.05 && v.w[3] > 0.9).map((v) => v.p.y)))}, top: ${r5(top)},
   data: '${buf.toString('base64')}' };
 `);
 console.log('頂点', n, '面', T.length / 3, 'バイト', buf.length, parts.map((p) => `${p.v[0].r}:${p.t.length}`).join(' '));

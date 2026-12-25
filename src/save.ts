@@ -42,7 +42,7 @@ const rec = (o: unknown): boolean => typeof o === 'object' && o !== null && !Arr
 const color = /^#[0-9a-f]{6}$/i, STATS = ['spd', 'sht', 'pas', 'def', 'sta'] as const;
 const BEARDS = ['none', 'stubble', 'full', 'goatee', 'mustache'];
 /** 自分で作った顔。知らない項目や大きすぎる数は受け付けない */
-const okLook = (l: unknown) => l === undefined || (rec(l) && Object.entries(l as object).every(([k, v]) => v === undefined || (k === 'beard' ? BEARDS.includes(v) : k === 'hairCol' ? color.test(String(v)) : k === 'hair' ? Number.isInteger(v) && v >= -1 && v <= 5 : ['build', 'asian', 'african', 'jaw', 'nose', 'eye', 'brow', 'lip'].includes(k) && num(v) && Math.abs(v) <= 2)));
+const okLook = (l: unknown) => l === undefined || (rec(l) && Object.entries(l as object).every(([k, v]) => v === undefined || (k === 'beard' ? BEARDS.includes(v) : k === 'hairCol' ? color.test(String(v)) : k === 'hair' ? Number.isInteger(v) && v >= -1 && v <= 12 : k === 'tall' ? num(v) && v >= 155 && v <= 205 : ['build', 'asian', 'african', 'jaw', 'nose', 'eye', 'brow', 'lip', 'long', 'ridge', 'lean'].includes(k) && num(v) && Math.abs(v) <= 2)));
 function checkCustom(s: Save) {
   if (!rec(s.edits) || !rec(s.growth) || !rec(s.stars) || !num(...Object.values(s.stars))) fail('編集の内容');
   for (const [id, e] of Object.entries(s.edits)) {

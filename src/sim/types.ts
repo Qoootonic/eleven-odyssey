@@ -3,7 +3,7 @@ export type Pos = 'GK' | 'DF' | 'MF' | 'FW';
 
 /** 能力値は 1〜99 */
 /** 選手の見た目。試合の計算には使わない。hair は髪型（-1 は丸刈り）、数字の項目は 0 がふつう */
-export interface Look { build: number; asian: number; african: number; jaw: number; nose: number; eye: number; brow: number; lip: number; hair: number; hairCol?: string; beard: 'none' | 'stubble' | 'full' | 'goatee' | 'mustache' }
+export interface Look { build: number; asian: number; african: number; jaw: number; nose: number; eye: number; brow: number; lip: number; /** 顔の長さ・鼻の高さ・ほおのこけ具合 */ long: number; ridge: number; lean: number; /** 身長（cm） */ tall: number; hair: number; hairCol?: string; beard: 'none' | 'stubble' | 'full' | 'goatee' | 'mustache' }
 export interface PlayerData {
   no: number;
   name: string;

@@ -25,7 +25,7 @@ function apply(t: TeamData) {
   }
   Object.assign(t, o);
 }
-export function setCustom(e: Edits, g: Growth) { edits = structuredClone(e); growth = structuredClone(g); ALL.forEach(apply); forgetStrength(); }
+export function setCustom(e: Edits, g: Growth) { const was = edits; edits = structuredClone(e); growth = structuredClone(g); for (const t of ALL) if (was[t.id] || edits[t.id]) apply(t); forgetStrength(); }
 export function editTeam(t: TeamData, e: Omit<TeamEdit, 'p'>) { edits[t.id] = { ...edits[t.id], ...e }; apply(t); }
 export function editPlayer(t: TeamData, no: number, e: PEdit) {
   const q = (edits[t.id] ??= {});

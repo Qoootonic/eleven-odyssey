@@ -2,12 +2,17 @@ import * as THREE from 'three';
 import { bodyParts, drawFace, STYLES, type Part } from './body.ts';
 import type { Match } from '../sim/match.ts';
 import type { Kit, Player } from '../sim/types.ts';
+import { lum } from '../ui/color.ts';
 import { angDiff, clamp, hyp } from '../sim/util.ts';
 
 const N = 25; // 選手22 + 主審 + 副審2
 const SCALE = 1.24; // 引きの画面でも見分けやすいように少し大きく
 const SKIN = ['#f6d2b4', '#eebd94', '#cf9a6b', '#a06f48', '#6d4730'];
 const HAIR = ['#17140f', '#4a3222', '#7a5230', '#d9b25c'];
+/** 左右で色が違う服の、模様の色になる袖 */
+const HALF = 1;
+/** 服の模様の番号（シェーダーと合わせる） */
+const PATS = { stripe: 1, hoop: 2, check: 3, half: 4, sash: 5, sleeve: 0 } as const;
 const REF: Kit = { shirt: '#1d1f24', shorts: '#1d1f24', socks: '#1d1f24', accent: '#e6ff4a', num: '#1d1f24' };
 
 /** 顔の絵を並べる枚数（横×縦）と、1枚の大きさ */
@@ -57,6 +62,22 @@ export class PlayersView {
           .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = cell + (uv * 0.98 + 0.01) * vec2(${1 / FX}, ${1 / FY});`);
       };
     }
+    for (const k of ['torso', 'sleeve'] as const) { // 服の模様は、絵を貼らずに位置から計算する
+      const n = this.mesh[k].count, mt = this.mesh[k].material as THREE.MeshLambertMaterial, geo = this.mesh[k].geometry;
+      geo.setAttribute('sub', new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4));
+      mt.onBeforeCompile = (s) => {
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 sub; varying vec3 vSub; varying vec3 vAt; varying float vPat;')
+          .replace('#include <color_vertex>', '#include <color_vertex>\nvSub = color.rgb * sub.rgb; vPat = sub.a; vAt = position;');
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSub; varying vec3 vAt; varying float vPat;')
+          .replace('#include <color_fragment>', `#include <color_fragment>
+{ float w = ${k === 'torso' ? '0.066' : '0.045'}, m = 0.0; int pt = int(vPat + 0.5);
+  float a = abs(fract(vAt.x / (w * 2.0)) - 0.5) * w * 2.0 - w * 0.5, b = abs(fract(vAt.y / (w * 2.0)) - 0.5) * w * 2.0 - w * 0.5;
+  float fa = max(fwidth(vAt.x), 0.0005), fb = max(fwidth(vAt.y), 0.0005), sa = mix(smoothstep(-fa, fa, a), 0.5, smoothstep(w * 0.5, w * 1.5, fa)), sb = mix(smoothstep(-fb, fb, b), 0.5, smoothstep(w * 0.5, w * 1.5, fb));
+  if (pt == 1) m = sa; else if (pt == 2) m = sb; else if (pt == 3) m = sa + sb - 2.0 * sa * sb; else if (pt == 4) m = smoothstep(-fa, fa, vAt.x);
+  else if (pt == 5) m = 1.0 - smoothstep(-0.01, 0.01, abs(vAt.x * sign(vAt.z + 0.0001) * 1.15 + vAt.y - 0.27) - 0.06);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * vSub, m); }`);
+      };
+    }
     this.atlas = document.createElement('canvas');
     this.atlas.width = 1024; this.atlas.height = 512;
     this.tex = new THREE.CanvasTexture(this.atlas);
@@ -87,9 +108,16 @@ export class PlayersView {
     return p.team === 1 && m.opts.useAway ? t.data.away : t.data.kit;
   }
 
+  /** 袖の色と、胴と袖の模様 */
+  private pattern(i: number, kit: Kit, c: THREE.Color) {
+    const sub = kit.sub ?? kit.shirt, n = kit.pat ? PATS[kit.pat] : 0, put = (k: 'torso' | 'sleeve', j: number, p: number) => { const at = this.mesh[k].geometry.getAttribute('sub') as THREE.InstancedBufferAttribute; c.set(sub); at.setXYZW(j, c.r, c.g, c.b, p); at.needsUpdate = true; };
+    put('torso', i, n);
+    for (const j of [0, 1]) { put('sleeve', i + j * N, n === 1 || n === 2 || n === 3 ? n : 0); this.mesh.sleeve.setColorAt(i + j * N, c.set(kit.pat === 'sleeve' || (kit.pat === 'half' && j === HALF) ? sub : kit.shirt)); }
+  }
+
   /** 交代などで見た目が変わった時だけ塗り直す */
   private paint(m: Match) {
-    const key = m.p.map((p) => [p.info.name, p.info.skin, p.info.hair, m.isGK(p)].join('/')).join() + m.opts.useAway;
+    const key = m.p.map((p) => [p.info.name, p.info.skin, p.info.hair, m.isGK(p)].join('/')).join() + m.opts.useAway + JSON.stringify(m.teams.map((t) => [t.data.kit, t.data.away]));
     if (key === this.key) return;
     this.key = key;
     const g = this.atlas.getContext('2d')!, c = new THREE.Color();
@@ -100,7 +128,7 @@ export class PlayersView {
     for (let i = 0; i < N; i++) {
       const p = m.p[i], kit = p ? this.kitOf(m, p) : REF, gk = p && m.isGK(p);
       const skin = SKIN[p?.info.skin ?? 1], hair = HAIR[p?.info.hair ?? 0];
-      set('torso', i, kit.shirt); set('sleeve', i, kit.shirt); set('uarm', i, gk ? kit.shirt : skin); set('neck', i, skin); set('pelvis', i, kit.shorts); set('sleg', i, kit.shorts); set('shin', i, kit.socks);
+      set('torso', i, kit.shirt); this.pattern(i, kit, c); set('uarm', i, gk ? kit.shirt : skin); set('neck', i, skin); set('pelvis', i, kit.shorts); set('sleg', i, kit.shorts); set('shin', i, kit.socks);
       // 名前から決めるので、同じ選手はいつも同じ顔と髪型になる
       const h = hashOf(p ? p.info.name + p.info.no : `審判${i}`), style = this.vis[i].style = [0, 0, 0, 1, 1, 1, 2, 3, 4, 4][h % 10] % STYLES;
       drawFace(fg, (i % FX) * FACE, Math.floor(i / FX) * FACE, FACE, skin, hair, h, style === STYLES - 1);
@@ -109,6 +137,7 @@ export class PlayersView {
       set('boot', i, p ? ['#f6f6f6', '#ff5533', '#20242c', '#d9ff3b'][(p.info.no * 7) % 4] : '#111111');
       if (p) {
         const x = (i % 8) * 128 + 64, y = Math.floor(i / 8) * 128 + 68;
+        if (kit.pat && kit.pat !== 'sleeve') { g.strokeStyle = lum(kit.num) > 0.5 ? '#15181f' : '#f6f7fa'; g.lineWidth = 16; g.lineJoin = 'round'; g.strokeText(String(p.info.no), x, y, 110); } // 模様の上でも読めるようにふちどる
         g.fillStyle = kit.num; g.fillText(String(p.info.no), x, y, 118);
       }
     }

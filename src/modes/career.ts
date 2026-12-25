@@ -1,6 +1,6 @@
 import { CLUBS } from '../data/clubs.ts';
 import { cost, STAT } from '../custom.ts';
-import { teamOf } from '../data/teams/index.ts';
+import { shelfOf, teamOf } from '../data/teams/index.ts';
 import type { SkillId } from '../settings.ts';
 import { FORMATIONS } from '../sim/formations.ts';
 import type { PlayerData, PStat, TeamData } from '../sim/types.ts';
@@ -28,7 +28,9 @@ export const CALL = 100;
 export type CareerType = 'speed' | 'shoot' | 'pass' | 'defend';
 const BASE: Record<CareerPos, number[]> = { DF: [64, 50, 60, 68, 66], MF: [65, 60, 68, 58, 67], FW: [68, 68, 60, 40, 63] };
 const BONUS: Record<CareerType, number[]> = { speed: [7, 0, 0, 0, 3], shoot: [1, 8, 0, 0, 1], pass: [0, 1, 8, 0, 1], defend: [0, 0, 1, 7, 2] };
-const league = (c: Pick<Career, 'club' | 'half' | 'skill'>, seed: number) => newLeague(c.club, CLUBS.map((t) => t.id), 1, c.half, c.skill, seed);
+/** そのクラブが戦うリーグの顔ぶれ */
+export const leagueOf = (club: string) => { const s = shelfOf(club); return s.id === 'orig' ? CLUBS : s.teams; };
+const league = (c: Pick<Career, 'club' | 'half' | 'skill'>, seed: number) => newLeague(c.club, leagueOf(c.club).map((t) => t.id), 1, c.half, c.skill, seed);
 
 export function newCareer(o: { name: string; pos: CareerPos; type: CareerType; country: string; club: string; no: number; skin: number; hair: number; half: number; skill: SkillId }, seed: number): Career {
   const v = BASE[o.pos].map((b, i) => b + BONUS[o.type][i]);

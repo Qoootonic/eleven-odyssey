@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { allCustom, cost, earn, editPlayer, editTeam, grown, isEdited, MAX_UP, pointsOf, resetTeam, setCustom, train } from '../src/custom.ts';
 import { CLUBS } from '../src/data/clubs.ts';
-import { ALL, NATIONS, TEAMS, teamOf } from '../src/data/teams/index.ts';
+import { ALL, NATIONS, SHELVES, TEAMS, teamOf } from '../src/data/teams/index.ts';
 import { advance, nextFor, playAuto, strength, toMyMatch } from '../src/modes/cup.ts';
 import { afterGame, autoGame, CALL, careerTeam, myTeam, newCareer, nextStage, trainMe, type CareerPos } from '../src/modes/career.ts';
 import { CHALLENGES, startChallenge } from '../src/modes/challenge.ts';
@@ -141,7 +141,7 @@ describe('チャレンジ', () => {
 describe('マイ選手', () => {
   const make = (pos: CareerPos = 'FW') => newCareer({ name: '主人公', pos, type: 'shoot', country: 'japan', club: 'club2', no: 10, skin: 1, hair: 0, half: 3, skill: 'normal' }, 11);
   it('架空クラブは8つ、使える編成で、名前と略称が重ならない', () => {
-    expect(CLUBS.length).toBe(8); expect(new Set(ALL.map((t) => t.code)).size).toBe(ALL.length); expect(new Set(ALL.map((t) => t.name)).size).toBe(ALL.length);
+    expect(CLUBS.length).toBe(8); for (const s of SHELVES) expect(new Set(s.teams.map((t) => t.code)).size, s.name).toBe(s.teams.length); expect(new Set(ALL.map((t) => t.id)).size).toBe(ALL.length); expect(new Set(ALL.map((t) => t.name)).size).toBe(ALL.length);
     for (const t of CLUBS) { expect(validPlan(t, { formation: t.formation, lineup: t.lineup, tactics: { mind: 0, line: 0, press: 0, style: 'side' } })).toBe(true); expect(new Set(t.players.map((p) => p.no)).size).toBe(20); }
   });
   it('どのクラブと代表でも、作った選手が合うポジションで先発し、背番号は重ならない', () => {

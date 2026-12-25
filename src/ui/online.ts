@@ -8,7 +8,7 @@ import type { DayTime } from '../save.ts';
 import { saveSettings, settings } from '../settings.ts';
 import type { TeamData, TeamId, Weather } from '../sim/types.ts';
 import { defaultPlan, planOf, validPlan, type Plan } from '../team.ts';
-import { rgb } from './color.ts';
+import { netClash } from './clash.ts';
 import { esc, type Nav } from './dom.ts';
 
 declare const __NET__: string;
@@ -45,12 +45,6 @@ export function netTeam(s: unknown): TeamData | null {
   const d = defaultPlan(t).tactics, x = p.tactics;
   return { ...t, formation: p.formation, lineup: [...p.lineup], tactics: { mind: pickOf(x.mind, [-1, 0, 1] as const, d.mind), line: pickOf(x.line, [-1, 0, 1] as const, d.line), press: pickOf(x.press, [-1, 0, 1] as const, d.press), style: pickOf(x.style, ['balance', 'side', 'center', 'counter'] as const, d.style) } };
 }
-/** 色が近ければ、部屋に入った側が2着目を着る */
-export function netClash(a: TeamData, b: TeamData) {
-  const c = rgb(a.kit.shirt), far = (h: string) => Math.sqrt(c.reduce((s, v, i) => s + (v - rgb(h)[i]) ** 2, 0)), d = far(b.kit.shirt);
-  return d < 0.5 && far(b.away.shirt) > d;
-}
-
 export class Online {
   link: Link | null = null;
   /** 試合中か。部屋の画面を出すかどうかに使う */

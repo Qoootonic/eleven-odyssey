@@ -3,7 +3,7 @@
   "name": "パラグアイ",
   "code": "PAR",
   "formation": "4-4-2",
-  "kit": {"shirt":"#d3202f","shorts":"#1d3a9c","socks":"#d3202f","accent":"#ffffff","num":"#ffffff"},
+  "kit": {"pat":"stripe","sub":"#ffffff","shirt":"#d3202f","shorts":"#1d3a9c","socks":"#d3202f","accent":"#ffffff","num":"#ffffff"},
   "away": {"shirt":"#ffffff","shorts":"#d3202f","socks":"#ffffff","accent":"#1d3a9c","num":"#d3202f"},
   "gk": {"shirt":"#2fbf71","shorts":"#22242a","socks":"#2fbf71","accent":"#22242a","num":"#22242a"},
   "tactics": {"mind":-1,"line":0,"press":0,"style":"counter"},

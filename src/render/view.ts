@@ -150,7 +150,7 @@ export class View {
   setQuality(q: Level) {
     this.level = q;
     this.sun.castShadow = q === 'high';
-    this.players.blobs.visible = q === 'mid';
+    this.players.blobs.visible = q === 'mid'; this.players.rough(q === 'low');
     this.thinCrowd();
     this.resize(this.size[0], this.size[1]);
   }

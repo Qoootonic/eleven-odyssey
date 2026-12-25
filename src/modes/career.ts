@@ -3,7 +3,7 @@ import { cost, STAT } from '../custom.ts';
 import { shelfOf, teamOf } from '../data/teams/index.ts';
 import type { SkillId } from '../settings.ts';
 import { FORMATIONS } from '../sim/formations.ts';
-import type { PlayerData, PStat, TeamData } from '../sim/types.ts';
+import type { Look, PlayerData, PStat, TeamData } from '../sim/types.ts';
 import { Rng } from '../sim/util.ts';
 import { overall } from '../team.ts';
 import { newCup, newLeague, place, type Comp, type Goal } from './cup.ts';
@@ -32,9 +32,9 @@ const BONUS: Record<CareerType, number[]> = { speed: [7, 0, 0, 0, 3], shoot: [1,
 export const leagueOf = (club: string) => { const s = shelfOf(club); return s.id === 'orig' ? CLUBS : s.teams; };
 const league = (c: Pick<Career, 'club' | 'half' | 'skill'>, seed: number) => newLeague(c.club, leagueOf(c.club).map((t) => t.id), 1, c.half, c.skill, seed);
 
-export function newCareer(o: { name: string; pos: CareerPos; type: CareerType; country: string; club: string; no: number; skin: number; hair: number; half: number; skill: SkillId }, seed: number): Career {
+export function newCareer(o: { name: string; pos: CareerPos; type: CareerType; country: string; club: string; no: number; skin: number; hair: number; look?: Partial<Look>; half: number; skill: SkillId }, seed: number): Career {
   const v = BASE[o.pos].map((b, i) => b + BONUS[o.type][i]);
-  return { name: o.name, pos: o.pos, country: o.country, club: o.club, no: o.no, skin: o.skin, hair: o.hair, half: o.half, skill: o.skill, spd: v[0], sht: v[1], pas: v[2], def: v[3], sta: v[4],
+  return { name: o.name, pos: o.pos, country: o.country, club: o.club, no: o.no, skin: o.skin, hair: o.hair, look: o.look, half: o.half, skill: o.skill, spd: v[0], sht: v[1], pas: v[2], def: v[3], sta: v[4],
     age: 18, season: 1, pts: 0, call: 0, apps: 0, goals: 0, assists: 0, caps: 0, titles: 0, sum: 0, world: false, comp: league(o, seed), log: [] };
 }
 /** 作った選手を先発に入れたチームと、そこでの背番号 */
@@ -42,7 +42,7 @@ export function careerTeam(c: Career, base: TeamData): { team: TeamData; no: num
   const used = new Set(base.players.map((p) => p.no)), slots = FORMATIONS[base.formation];
   let no = c.no;
   while (used.has(no)) no = no >= 99 ? 23 : no + 1;
-  const me: PlayerData = { no, name: c.name, pos: c.pos, spd: c.spd, sht: c.sht, pas: c.pas, def: c.def, sta: c.sta, skin: c.skin, hair: c.hair };
+  const me: PlayerData = { no, name: c.name, pos: c.pos, spd: c.spd, sht: c.sht, pas: c.pas, def: c.def, sta: c.sta, skin: c.skin, hair: c.hair, look: c.look, from: c.country };
   // 同じポジションの枠のうち、いちばん力の出ていない選手と替わる。その枠がなければ近い枠へ
   const by = (n: number) => base.players.find((p) => p.no === n)!, rank = { DF: ['DF', 'MF'], MF: ['MF', 'FW'], FW: ['FW', 'MF'] }[c.pos];
   let slot = -1;

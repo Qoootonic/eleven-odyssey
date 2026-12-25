@@ -4,7 +4,8 @@ import { commit } from '../save.ts';
 import type { Kit, Pattern, PlayerData, TeamData } from '../sim/types.ts';
 import { overall } from '../team.ts';
 import { esc, type Nav } from './dom.ts';
-import { faceSvg, kitSvg, LOOKS } from './kit.ts';
+import { faceScreen } from './face.ts';
+import { faceSvg, kitSvg } from './kit.ts';
 
 export interface Deps { ui: Nav; ask: (q: string, note: string, yes: string, ok: () => void, no: () => void) => void }
 type H = Record<string, () => void>;
@@ -56,9 +57,9 @@ export function editScreen(d: Deps, t: TeamData, back: () => void) {
         h[`d${i}`] = set(-1); h[`e${i}`] = set(1); h[`f${i}`] = set(-5); h[`g${i}`] = set(5);
         return `<div class="stat"><span>${n}</span><i style="--v:${base[k]}%"></i><b>${base[k]}</b>${btn(`f${i}`, '−5')}${btn(`d${i}`, '−1')}${btn(`e${i}`, '＋1')}${btn(`g${i}`, '＋5')}</div>`;
       }).join('');
-      const look = (k: 'skin' | 'hair', n: string) => `<div class="row"><span class="lab">${n}</span>${LOOKS[k].map((c, i) => { h[`${k}${i}`] = () => { editPlayer(t, p.no, { [k]: i }); redo(); }; return `<button class="swatch ${p[k] === i ? 'on' : ''}" data-nav="${k}${i}" style="--c:${c}" aria-label="${n}${i + 1}"></button>`; }).join('')}</div>`;
-      const head = st.tab === 'train' ? `<div class="ed-head">${face(p, t)}<div><strong>${p.no}　${esc(p.name)}</strong><span>${p.pos}　総合${overall(p)}</span></div><div class="pt"><b>${pointsOf(t)}</b>pt</div></div>` : `<div class="ed-head">${face(p, t)}<label>名前<input data-in="pname" maxlength="14" value="${esc(p.name)}"></label></div>`;
-      body = `<div class="ed-cols"><div class="list">${list}</div><div class="ed-one">${head}${rows}${st.tab === 'men' ? look('skin', '肌の色') + look('hair', '髪の色') : '<p class="note">このチームで試合をするとポイントがもらえます。強い相手に勝つほど多く、伸ばせるのは1つの能力につき12まで。伸びた力は、自分が使うときだけ反映されます。</p>'}</div></div>`;
+      h.face = () => { const no = p.no, who = () => t.players.find((q) => q.no === no)!; faceScreen(d.ui, `${esc(p.name)}の顔`, () => { const q = who(), gk = q.pos === 'GK'; return { team: t.id, no, name: q.name, skin: q.skin ?? 1, hair: q.hair ?? 0, look: q.look, kit: gk ? t.gk : t.kit, gk }; }, (v) => { editPlayer(t, no, v); commit(); }, () => show('face')); };
+      const head = st.tab === 'train' ? `<div class="ed-head">${face(p, t)}<div><strong>${p.no}　${esc(p.name)}</strong><span>${p.pos}　総合${overall(p)}</span></div><div class="pt"><b>${pointsOf(t)}</b>pt</div></div>` : `<div class="ed-head">${face(p, t)}<label>名前<input data-in="pname" maxlength="14" value="${esc(p.name)}"></label>${btn('face', '顔を作る')}</div>`;
+      body = `<div class="ed-cols"><div class="list">${list}</div><div class="ed-one">${head}${rows}${st.tab === 'men' ? '<p class="note">「顔を作る」で、髪型・ひげ・目鼻・体格・肌と髪の色を変えられます。</p>' : '<p class="note">このチームで試合をするとポイントがもらえます。強い相手に勝つほど多く、伸ばせるのは1つの能力につき12まで。伸びた力は、自分が使うときだけ反映されます。</p>'}</div></div>`;
     }
     d.ui.show(`<section class="screen over comp edit"><div class="head"><h2>${flagImg(t.id)}${esc(t.name)}</h2><div class="row tabs">${TABS.map(([i, n]) => btn(`t-${i}`, n, i === st.tab ? 'on' : '')).join('')}</div><span class="grow"></span>${btn('back', '決定', 'primary')}</div>${body}</section>`, h, back, first);
     textInput(d.ui.root, (k, v) => {

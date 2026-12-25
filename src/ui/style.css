@@ -111,3 +111,12 @@ kbd { font: inherit; font-weight: 900; display: inline-block; min-width: 24px; p
 @media (max-width: 760px) { .two { grid-template-columns: minmax(0, 1fr); } .list { max-height: 34vh; } .help { display: none; } .bug { font-size: 15px; height: 34px; } }
 @media (prefers-reduced-motion: reduce) { .banner > div { animation: none; } .btn { transition: none; } }
 body:has(#ui:not(:empty)) #hud { visibility: hidden; }
+
+/* 会場選び：後ろに実際の会場が見える */
+.venue { justify-content: space-between; color: #fff; }
+.venue > div:first-child { align-self: flex-start; background: var(--navy); padding: 10px 40px 12px 28px; margin: 20px 0 0 -8px; transform: skewX(-8deg); }
+.venue h2 { margin: 0; font-size: clamp(24px, 3.2vw, 40px); line-height: 1.15; font-weight: 900; }
+.venue-pick { display: grid; gap: 10px; padding: 16px 28px 20px; background: rgb(10 23 64 / .86); }
+.venue-pick .row > span:first-child { width: 40px; }
+.venue-pick .btn.on:not(.focus) { background: #4f7be0; color: #fff; }
+.row.end { margin-left: auto; }

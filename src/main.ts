@@ -1,6 +1,7 @@
 import './ui/style.css';
 import { TEAMS } from './data/teams/index.ts';
 import { ACTIONS, Input, keyName, padName, type Action } from './input/input.ts';
+import { GRASSES, VENUES, type GrassId } from './render/stadium.ts';
 import { View } from './render/view.ts';
 import { DT, MAX_SUBS } from './sim/const.ts';
 import { Match } from './sim/match.ts';
@@ -20,13 +21,16 @@ try { view = new View(document.getElementById('view') as HTMLCanvasElement); } c
 let match: Match;
 let live = false; // true=自分の試合、false=背景のデモ
 let paused = false;
-const pick = { home: 0, away: 1, half: 5 };
+const pick = { home: 0, away: 1, half: 5, venue: Math.floor(Math.random() * VENUES.length), grass: 'stripe' as GrassId };
+pick.grass = VENUES[pick.venue].grass;
+const INTRO = 3.2;
+let intro = 0; // 試合前に会場を見渡す残り時間
 
 // ───────── 画面 ─────────
 function demo() {
   live = false; paused = false;
   match = new Match({ teams: [TEAMS[0], TEAMS[1 + Math.floor(Math.random() * (TEAMS.length - 1))]], halfMinutes: 5, humans: [false, false], useAway: false });
-  view.attract = true; view.setMatch(match); hud.clear();
+  intro = 0; view.wide = 0; view.attract = true; view.setMatch(match, pick.venue, pick.grass); hud.clear();
 }
 function title() {
   if (live || !match) demo();
@@ -54,11 +58,25 @@ function setup() {
     do pick[id] = (pick[id] + 1) % TEAMS.length; while (pick[id] === pick[o]);
     setup();
   };
-  const h: Record<string, () => void> = { home: cyc('home'), away: cyc('away'), go: kickoff, back: title };
+  const h: Record<string, () => void> = { home: cyc('home'), away: cyc('away'), go: kickoff, back: title, venue };
   for (const n of [3, 5, 7, 10]) h[`m${n}`] = () => { pick.half = n; setup(); };
   ui.show(`<section class="screen setup"><h2>試合の準備</h2><div class="versus">${side('home', 'あなた（決定で変更）')}<b>VS</b>${side('away', '相手（決定で変更）')}</div>
     <div class="row"><span>試合時間（前後半それぞれ）</span>${[3, 5, 7, 10].map((n) => `<button class="btn ${pick.half === n ? 'on' : ''}" data-nav="m${n}"><span>${n}分</span></button>`).join('')}
-    <span class="grow"></span><button class="btn" data-nav="back"><span>もどる</span></button><button class="btn primary" data-nav="go"><span>キックオフ</span></button></div></section>`, h, title, document.querySelector('.setup') ? undefined : 'go');
+    <button class="btn" data-nav="venue"><span>会場：${esc(VENUES[pick.venue].name)}</span></button>
+    <div class="row end"><button class="btn" data-nav="back"><span>もどる</span></button><button class="btn primary" data-nav="go"><span>キックオフ</span></button></div></div></section>`, h, title, document.querySelector('.setup') ? undefined : 'go');
+}
+/** 会場と芝を、実際の3D表示を見ながら選ぶ */
+function venue() {
+  view.wide = 1;
+  const v = VENUES[pick.venue], back = () => { view.wide = 0; setup(); };
+  const h: Record<string, () => void> = { back };
+  const redo = () => { view.setVenue(pick.venue, pick.grass); venue(); };
+  VENUES.forEach((q, i) => { h[`v${i}`] = () => { pick.venue = i; pick.grass = q.grass; redo(); }; });
+  GRASSES.forEach((q) => { h[`g${q.id}`] = () => { pick.grass = q.id; redo(); }; });
+  ui.show(`<section class="screen venue"><div><h2>${esc(v.name)}</h2><span>${esc(v.note)}</span></div><div class="venue-pick">
+    <div class="row"><span>会場</span>${VENUES.map((q, i) => `<button class="btn ${i === pick.venue ? 'on' : ''}" data-nav="v${i}"><span>${esc(q.name)}</span></button>`).join('')}</div>
+    <div class="row"><span>芝</span>${GRASSES.map((q) => `<button class="btn ${q.id === pick.grass ? 'on' : ''}" data-nav="g${q.id}"><span>${q.name}</span></button>`).join('')}<span class="grow"></span><button class="btn primary" data-nav="back"><span>決定</span></button></div></div></section>`,
+  h, back, document.querySelector('.venue') ? undefined : `v${pick.venue}`);
 }
 const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 const lum = (h: string) => { const [r, g, b] = rgb(h); return r * 0.3 + g * 0.59 + b * 0.11; };
@@ -69,9 +87,9 @@ function clash() {
 }
 function kickoff() {
   match = new Match({ teams: [TEAMS[pick.home], TEAMS[pick.away]], halfMinutes: pick.half, humans: [true, false], skill: 'normal', useAway: clash() });
-  live = true; paused = false; view.attract = false;
-  view.setMatch(match); hud.build(match); ui.clear();
-  hud.say('キックオフ', `${TEAMS[pick.home].name}　対　${TEAMS[pick.away].name}`, '', 1.4);
+  live = true; paused = false; view.attract = false; intro = INTRO; view.wide = 1;
+  view.setMatch(match, pick.venue, pick.grass); hud.build(match); ui.clear();
+  hud.say(VENUES[pick.venue].name, `${TEAMS[pick.home].name}　対　${TEAMS[pick.away].name}`, '', 2.2);
 }
 function pause() {
   if (!live || match.phase === 'halftime' || match.phase === 'fulltime') return;
@@ -157,7 +175,12 @@ function frame(now: number) {
   input.poll(dt);
   if (ui.open) hold = true;
   const run = !paused && (!live || !ui.open);
-  if (run) {
+  if (run && intro > 0) {
+    const p = readPad();
+    intro = p.pass || p.shoot || p.through || p.long ? 0 : intro - dt;
+    if (intro <= 0) { hold = true; hud.say('キックオフ', '', '', 0.9); }
+    view.wide = Math.min(1, Math.max(0, intro) / 1.3);
+  } else if (run) {
     acc += dt;
     while (acc >= DT) {
       acc -= DT;

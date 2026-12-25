@@ -38,7 +38,8 @@ export function stepBall(b: Ball, dt: number): boolean {
     const s = Math.sign(b.x);
     if (wasIn) { // ネットの中
       if (Math.abs(b.x) < HL) b.x = s * HL + s * 0.01;
-      if (Math.abs(b.x) > HL + 1.9) { b.x = s * (HL + 1.9); b.vx *= -0.12; b.vz *= 0.5; }
+      if (Math.abs(b.x) > HL + 1.9) { b.x = s * (HL + 1.9); b.vx *= -0.05; b.vz *= 0.4; b.vy *= 0.5; } // 網が勢いを受け止め、足元へ落とす
+      if (b.vx * s < 0) b.vx *= 1 - 2.2 * h; // 中で転がるボールは、外まで戻る前に止まる
       if (Math.abs(b.z) > GOAL_HW - 0.12) { b.z = clamp(b.z, -GOAL_HW + 0.12, GOAL_HW - 0.12); b.vz *= -0.15; }
       if (b.y > GOAL_H - 0.12) { b.y = GOAL_H - 0.12; b.vy = -Math.abs(b.vy) * 0.2; }
       continue;

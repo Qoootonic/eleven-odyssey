@@ -232,6 +232,14 @@ export class Match {
     this.kickoff(1);
   }
 
+  /** 攻撃の操作になる場面か（守備ならボタンの意味が変わる） */
+  attacking(t: TeamId) {
+    const own = this.owner(), r = this.phase === 'ready' ? this.restart : null, p = this.p[this.ctrl[t].cur];
+    if (r) return r.team === t;
+    if (own) return own.team === t;
+    return (this.pass ? this.pass.team === t : this.poss === t) || hyp(this.ball.x - p.x, this.ball.z - p.z) < 3;
+  }
+
   // ───────── 人の操作 ─────────
   control(t: TeamId, pad: Pad) {
     const c = this.ctrl[t], b = this.ball, prev = c.prev;
@@ -250,8 +258,11 @@ export class Match {
     const mine = setPiece || (own ? own.team === t : this.pass ? this.pass.team === t : this.poss === t);
     const pressed = (k: Btn) => pad[k] && !prev[k];
 
-    if (mine || (loose && hyp(b.x - p.x, b.z - p.z) < 3)) {
-      for (const k of BTNS) if (pressed(k)) { c.charge = { btn: k, t: 0 }; c.buf = null; }
+    if (this.attacking(t)) {
+      for (const k of BTNS) if (pressed(k)) {
+        c.charge = null; c.buf = null;
+        if (pad.power !== undefined) c.buf = { btn: k, c: pad.power, t: 1.1 }; else c.charge = { btn: k, t: 0 };
+      }
       if (c.charge) {
         c.charge.t += DT;
         if (!pad[c.charge.btn] || c.charge.t >= CHARGE_TIME) {

@@ -1,5 +1,7 @@
 import type { Pad } from '../sim/types.ts';
 import { emptyPad } from '../sim/types.ts';
+import { isTouchDevice } from '../ui/stage.ts';
+import type { Touch } from './touch.ts';
 
 export type Action = 'up' | 'down' | 'left' | 'right' | 'pass' | 'shoot' | 'through' | 'long' | 'dash' | 'pause';
 export const ACTIONS: { id: Action; label: string }[] = [
@@ -28,7 +30,8 @@ export class Input {
   private capture: { kind: 'key' | 'pad'; done: (v: string | number | null) => void } | null = null;
   private padHeld = new Set<number>();
   /** 最後に使った機器（操作説明の表示に使う） */
-  device: 'key' | 'pad' = 'key';
+  device: 'key' | 'pad' | 'touch' = isTouchDevice ? 'touch' : 'key';
+  touch: Touch | null = null;
   onUi: (a: UiAction) => void = () => {};
   onLost: () => void = () => {};
 
@@ -47,6 +50,7 @@ export class Input {
       this.keys.add(this.norm(e.code));
     });
     addEventListener('keyup', (e) => this.keys.delete(this.norm(e.code)));
+    addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.device = 'touch'; }, true);
     addEventListener('blur', () => { this.keys.clear(); this.onLost(); });
     addEventListener('gamepaddisconnected', () => this.onLost());
   }
@@ -58,6 +62,11 @@ export class Input {
   hasPad() { return this.pads().length > 0; }
 
   read(): Pad {
+    const p = this.buttons();
+    if (this.device === 'touch') this.touch?.apply(p);
+    return p;
+  }
+  private buttons(): Pad {
     const p = emptyPad(), k = this.bind.key, on = (a: Action) => this.keys.has(k[a]);
     p.mx = +on('right') - +on('left'); p.mz = +on('down') - +on('up');
     for (const a of ['pass', 'shoot', 'through', 'long', 'dash'] as const) p[a] = on(a);
@@ -84,7 +93,7 @@ export class Input {
       this.padHeld = now;
     }
     if (this.capture) return;
-    const s = this.read(), ui = new Set<UiAction>(), k = this.bind;
+    const s = this.buttons(), ui = new Set<UiAction>(), k = this.bind;
     if (s.mz < -0.5) ui.add('up'); if (s.mz > 0.5) ui.add('down');
     if (s.mx < -0.5) ui.add('left'); if (s.mx > 0.5) ui.add('right');
     if (s.pass || this.keys.has('Enter')) ui.add('ok');

@@ -1,0 +1,19 @@
+/** 端末ごとの設定。保存できない環境では、その場限りで動く */
+export type Quality = 'auto' | 'low' | 'mid' | 'high';
+export type TouchMode = 'puni' | 'pad';
+export type SkillId = 'easy' | 'normal' | 'hard';
+export type GroupId = 'stick' | 'btns' | 'dash';
+export interface Settings {
+  quality: Quality;
+  skill: SkillId;
+  touch: TouchMode;
+  size: number; // 0.7〜1.4
+  opacity: number; // 0.2〜1
+  /** 画面の幅・高さに対する中心の位置 */
+  pos: Record<GroupId, [number, number]>;
+}
+export const DEFAULT_POS: Settings['pos'] = { stick: [0.15, 0.7], btns: [0.86, 0.66], dash: [0.69, 0.84] };
+const KEY = 'eleven-odyssey:settings';
+export const settings: Settings = { quality: 'auto', skill: 'normal', touch: 'puni', size: 1, opacity: 0.6, pos: structuredClone(DEFAULT_POS) };
+try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* 初期値で続行 */ }
+export function saveSettings() { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* 保存なしで続行 */ } }

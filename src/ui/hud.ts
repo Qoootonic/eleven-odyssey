@@ -5,6 +5,7 @@ import { CHARGE_TIME } from '../sim/const.ts';
 import type { Match } from '../sim/match.ts';
 import type { MatchEvent, RestartType } from '../sim/types.ts';
 import { esc } from './dom.ts';
+import { stage } from './stage.ts';
 
 const RESTART: Record<RestartType, string> = { kickoff: '', throwin: 'スローイン', goalkick: 'ゴールキック', corner: 'コーナーキック', freekick: 'フリーキック', penalty: 'ペナルティキック' };
 
@@ -71,7 +72,7 @@ export class Hud {
       tag.hidden = !on || p.off;
       if (tag.hidden) continue;
       const s = view.screenOf(p.id);
-      tag.style.transform = `translate(${s.x * innerWidth}px,${s.y * innerHeight}px) translate(-50%,-100%)`;
+      tag.style.transform = `translate(${s.x * stage.w}px,${s.y * stage.h}px) translate(-50%,-100%)`;
       this.text(`nm${t}`, p.info.name);
       const ch = c.charge ? Math.min(1, c.charge.t / CHARGE_TIME) : 0;
       this.el[`pw${t}`].style.visibility = ch > 0.14 ? 'visible' : 'hidden';
@@ -84,8 +85,10 @@ export class Hud {
       this.text('mename', `${p.info.no}　${p.info.name}${p.yellow ? '　警告1' : ''}`);
       this.el.mest.style.width = `${p.stamina * 100}%`;
       this.el.mest.className = p.stamina < 0.4 ? 'low' : '';
-      const att = m.poss === h, k = (a: 'pass' | 'shoot' | 'through' | 'long' | 'dash') => (input.device === 'pad' ? padName(input.bind.pad[a]) : keyName(input.bind.key[a]));
-      const key = `${att}${input.device}${JSON.stringify(input.bind[input.device])}`;
+      this.root.classList.toggle('touch', input.device === 'touch');
+      if (input.device === 'touch') return;
+      const dev = input.device, att = m.attacking(h as 0 | 1), k = (a: 'pass' | 'shoot' | 'through' | 'long' | 'dash') => (dev === 'pad' ? padName(input.bind.pad[a]) : keyName(input.bind.key[a]));
+      const key = `${att}${dev}${JSON.stringify(input.bind[dev])}`;
       if (this.cache.help !== key) {
         this.cache.help = key;
         const l = att ? [['pass', 'パス'], ['shoot', 'シュート'], ['through', 'スルーパス'], ['long', 'ロングパス'], ['dash', 'ダッシュ']] as const

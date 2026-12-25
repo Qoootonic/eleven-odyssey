@@ -9,6 +9,8 @@ export function keeperStep(m: Match, g: Player) {
   const b = m.ball, d = m.dir[g.team], gx = -HL * d, own = m.owner();
   const c = m.ctrl[g.team], human = m.teams[g.team].human && m.solo[g.team] < 0;
   if (own === g) {
+    // 足元にあるボールは、手を使える所なら拾い上げる
+    if (!b.held && b.y < 1.2 && m.phase === 'play' && m.handOK(g) && (!m.backPass || m.inGoalArea(g))) { b.held = true; m.backPass = false; g.think = Math.max(g.think, 1); }
     if (!(human && c.cur === g.id)) { g.tx = g.x + (b.held ? d * 0.5 : 0); g.tz = g.z; g.sprint = false; }
     // エリアの外へは手で持ち出せない
     if (b.held) { g.tx = clamp(g.tx * -d, HL - BOX_D + 1.5, HL - 0.5) * -d; g.tz = clamp(g.tz, -18, 18); }
@@ -65,7 +67,7 @@ export function keeperStep(m: Match, g: Player) {
     const me = m.reachTime(g, 2.5);
     if (m.inBox(g.team, me.x, me.z) || rush) {
       const f = m.fastest(opp), t2 = f >= 0 ? m.reachTime(m.p[f]).t : 9;
-      if (rush || m.pass?.to === g.id || me.t + 0.12 < t2 || (me.t < 0.8 && Math.abs(me.z) < 9 && (me.x - gx) * d < 6)) { g.tx = me.x; g.tz = me.z; g.sprint = true; return; }
+      if (rush || m.pass?.to === g.id || me.t + 0.12 < t2 || (me.t < 1.1 && me.t < t2 + 0.3 && Math.abs(me.z) < 9.5 && (me.x - gx) * d < 6.5)) { g.tx = me.x; g.tz = me.z; g.sprint = true; return; }
     }
   }
   // 基本位置：ボールとゴール中央を結ぶ線上
@@ -92,7 +94,7 @@ export function tryKeeper(m: Match): boolean {
     if (b.y > top || dx > 0.95 || dz > (dive ? 1.35 : 0.95)) continue;
     const mate = b.lastTeam === t;
     const v = hyp(b.vx, b.vz), a = m.attr(g, 'def');
-    if (mate && b.shotBy < 0) { if (b.y < 1.6 && v < 24) { m.gain(g); return true; } continue; }
+    if (mate && b.shotBy < 0) { if (v < 24) { m.gain(g); return true; } continue; }
     const stretch = clamp(dz / 1.35, 0, 1);
     const shot = b.shotBy >= 0;
     const ok = shot ? 0.99 - stretch * (0.42 - 0.2 * a) - Math.max(0, v - 22) * (0.032 - 0.014 * a) - (b.y > 1.9 ? 0.12 : 0) : 0.97;

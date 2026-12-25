@@ -154,7 +154,8 @@ export class PlayersView {
       case 'celebrate': o.arm = [2.7 + Math.sin(time * 9 + i) * 0.25, 2.7 - Math.sin(time * 9 + i) * 0.25]; o.abd = [0.45, 0.45]; o.elbow = [0.15, 0.15]; if (sp < 1) o.hip += Math.abs(Math.sin(time * 7 + i)) * 0.22; break;
       case 'dejected': o.head = 0.55; o.pitch = 0.16; o.arm = [0.25, 0.25]; o.abd = [0.55, 0.55]; o.elbow = [1.5, 1.5]; break;
       default:
-        if (m.ball.held && m.ball.owner === p.id) { o.arm = [1.05, 1.05]; o.abd = [-0.08, -0.08]; o.elbow = [0.55, 0.55]; }
+        if (m.heading(p)) { const n = Math.abs(Math.sin(m.ball.headT * 7.5)); o.pitch = 0.1; o.head = -0.35 + (1 - n) * 0.35; o.abd = [0.95, 0.95]; o.elbow = [0.7, 0.7]; }
+        else if (m.ball.held && m.ball.owner === p.id) { o.arm = [1.05, 1.05]; o.abd = [-0.08, -0.08]; o.elbow = [0.55, 0.55]; }
         else if (m.isGK(p) && sp < 2.5 && hyp(m.ball.x - p.x, m.ball.z - p.z) < 32) { o.hip = 0.82; o.pitch = 0.3; o.leg = [0.4, 0.4]; o.knee = [0.55, 0.55]; o.arm = [0.6, 0.6]; o.abd = [0.55, 0.55]; o.elbow = [0.7, 0.7]; }
     }
     if (thrower) { o.arm = [2.9, 2.9]; o.abd = [0, 0]; o.elbow = [0.35, 0.35]; if (p.st === 'kick') { o.pitch = 0.25; o.leg = [0.2, -0.3]; o.twist = 0; } }

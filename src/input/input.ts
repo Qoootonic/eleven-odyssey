@@ -3,16 +3,16 @@ import { emptyPad } from '../sim/types.ts';
 import { isTouchDevice } from '../ui/stage.ts';
 import type { Touch } from './touch.ts';
 
-export type Action = 'up' | 'down' | 'left' | 'right' | 'pass' | 'shoot' | 'through' | 'long' | 'dash' | 'pause';
+export type Action = 'up' | 'down' | 'left' | 'right' | 'pass' | 'shoot' | 'through' | 'long' | 'dash' | 'head' | 'pause';
 export const ACTIONS: { id: Action; label: string }[] = [
   { id: 'pass', label: 'パス／選手切替' }, { id: 'shoot', label: 'シュート／スライディング' }, { id: 'through', label: 'スルーパス／GK飛び出し' },
-  { id: 'long', label: 'ロングパス／体を寄せる' }, { id: 'dash', label: 'ダッシュ' }, { id: 'pause', label: '一時停止' },
+  { id: 'long', label: 'ロングパス／体を寄せる' }, { id: 'dash', label: 'ダッシュ' }, { id: 'head', label: 'ヘディングダッシュ' }, { id: 'pause', label: '一時停止' },
   { id: 'up', label: '上' }, { id: 'down', label: '下' }, { id: 'left', label: '左' }, { id: 'right', label: '右' },
 ];
 export interface Bindings { key: Record<Action, string>; pad: Record<Action, number> }
 export const DEFAULTS: Bindings = {
-  key: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', pass: 'KeyZ', shoot: 'KeyX', through: 'KeyC', long: 'KeyV', dash: 'ShiftLeft', pause: 'Escape' },
-  pad: { up: 12, down: 13, left: 14, right: 15, pass: 0, shoot: 2, through: 3, long: 1, dash: 5, pause: 9 },
+  key: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', pass: 'KeyZ', shoot: 'KeyX', through: 'KeyC', long: 'KeyV', dash: 'ShiftLeft', head: 'KeyD', pause: 'Escape' },
+  pad: { up: 12, down: 13, left: 14, right: 15, pass: 0, shoot: 2, through: 3, long: 1, dash: 5, head: 4, pause: 9 },
 };
 const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3', '十字上', '十字下', '十字左', '十字右', 'Home'];
 export const padName = (i: number) => PAD_NAMES[i] ?? `ボタン${i}`;
@@ -69,7 +69,7 @@ export class Input {
   private buttons(): Pad {
     const p = emptyPad(), k = this.bind.key, on = (a: Action) => this.keys.has(k[a]);
     p.mx = +on('right') - +on('left'); p.mz = +on('down') - +on('up');
-    for (const a of ['pass', 'shoot', 'through', 'long', 'dash'] as const) p[a] = on(a);
+    for (const a of ['pass', 'shoot', 'through', 'long', 'dash', 'head'] as const) p[a] = on(a);
     const g = this.pads()[0];
     if (g) {
       const b = this.bind.pad, pr = (a: Action) => !!g.buttons[b[a]]?.pressed;
@@ -77,7 +77,7 @@ export class Input {
       if (Math.hypot(ax, ay) < 0.22) ax = ay = 0;
       ax += +pr('right') - +pr('left'); ay += +pr('down') - +pr('up');
       if (ax || ay) { p.mx = ax; p.mz = ay; this.device = 'pad'; }
-      for (const a of ['pass', 'shoot', 'through', 'long', 'dash'] as const) if (pr(a)) { p[a] = true; this.device = 'pad'; }
+      for (const a of ['pass', 'shoot', 'through', 'long', 'dash', 'head'] as const) if (pr(a)) { p[a] = true; this.device = 'pad'; }
     }
     const L = Math.hypot(p.mx, p.mz);
     if (L > 1) { p.mx /= L; p.mz /= L; }

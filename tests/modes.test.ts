@@ -53,12 +53,13 @@ describe('操作練習', () => {
     for (let i = 0; i < 60 * 60 && !d.clear; i++) { const p = d.m.p[8], x = d.mark!.x - p.x, z = d.mark!.z - p.z, l = Math.hypot(x, z) || 1; d.step(pad({ mx: x / l, mz: z / l, dash: true })); }
     expect(d.clear).toBe(true);
   });
-  it.each([['pass', { pass: true }], ['through', { mx: 1, through: true }], ['long', { mx: 0.4, mz: -0.9, long: true }], ['shoot', { mx: 1, mz: 0.7, shoot: true }], ['fk', { shoot: true, mz: 0.3 }]] as const)('%s の練習を、説明どおりの操作で達成できる', (id, o) => {
+  it.each([['pass', { pass: true }], ['through', { mx: 1, through: true }], ['long', { mx: 0.4, mz: -0.9, long: true }], ['head', { mx: 1, head: true }], ['shoot', { mx: 1, mz: 0.7, shoot: true }], ['fk', { shoot: true, mz: 0.3 }]] as const)('%s の練習を、説明どおりの操作で達成できる', (id, o) => {
     const d = new Drill(DRILLS.find((q) => q.id === id)!, 3);
     let i = 0;
     for (; i < 60 * 240 && !d.clear; i++) {
       const press = i % 70 > 40 && i % 70 < 58, f = { ...o } as Partial<Pad>;
-      if (!press) for (const k of ['pass', 'through', 'long', 'shoot'] as const) delete f[k];
+      if (!press) for (const k of ['pass', 'through', 'long', 'shoot', 'head'] as const) delete f[k];
+      if (id === 'head' && d.m.ball.head >= 0) delete f.head; // 押し直すと解除になる
       if (id === 'pass') { const t = d.m.mates(0).find((q) => q.id !== d.m.ctrl[0].cur && !d.m.isGK(q))!, p = d.m.p[d.m.ctrl[0].cur], l = Math.hypot(t.x - p.x, t.z - p.z) || 1; f.mx = (t.x - p.x) / l; f.mz = (t.z - p.z) / l; }
       if (id === 'shoot') { const x = d.m.p[10].x; f.mz = x >= 33 ? -0.9 : 0; f.shoot = x >= 33 && x < 36; if (!f.shoot) delete f.shoot; } // 近づきすぎる前に、遠い側へ
       d.step(pad(f));

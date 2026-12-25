@@ -38,6 +38,9 @@ export interface Ctrl {
   charge: { btn: Btn; t: number } | null;
   buf: { btn: Btn; c: number; t: number } | null;
   swCool: number;
+  /** ヘディングダッシュを押してからの受付時間と、次に使えるまでの時間 */
+  headWait: number;
+  headCool: number;
   idle: number;
 }
 export interface PassInfo { from: number; to: number; team: TeamId; kind: KickKind; x: number; z: number; t: number }
@@ -111,7 +114,7 @@ export class Match {
       };
     };
     this.teams = [mk(0), mk(1)];
-    const mc = (team: number): Ctrl => ({ cur: team * 11 + 10, prev: emptyPad(), charge: null, buf: null, swCool: 0, idle: 0 });
+    const mc = (team: number): Ctrl => ({ cur: team * 11 + 10, prev: emptyPad(), charge: null, buf: null, swCool: 0, headWait: 0, headCool: 0, idle: 0 });
     this.ctrl = [mc(0), mc(1)];
     this.kickoff(0);
   }
@@ -252,7 +255,7 @@ export class Match {
   control(t: TeamId, pad: Pad) {
     const c = this.ctrl[t], b = this.ball, prev = c.prev;
     c.prev = { ...pad };
-    c.swCool -= DT;
+    c.swCool -= DT; c.headWait -= DT; c.headCool -= DT;
     if (c.buf && (c.buf.t -= DT) <= 0) c.buf = null;
     if (this.phase === 'dead' || this.phase === 'goal') { c.charge = c.buf = null; return; }
     const own = this.owner();
@@ -305,10 +308,22 @@ export class Match {
       }
       return;
     }
+    // ヘディングダッシュ：もう一度押すか、時間がたつと足元へ戻す
+    const heading = this.heading(p);
+    if (pad.head && !prev.head) { if (heading) this.dropHead(); else c.headWait = 1; }
+    if (own === p && c.headWait > 0 && this.phase === 'play') this.startHead(p);
     if (own === p && this.free(p) && c.buf) {
       const { btn, c: pow } = c.buf;
       c.buf = null;
       const a = stick ? Math.atan2(pad.mz, pad.mx) : p.face;
+      if (this.heading(p)) { // シュートは落として強いボレー、ほかは頭でつなぐ
+        const shot = btn === 'shoot';
+        b.y = shot ? 0.9 : b.y;
+        performKick(this, p, { kind: shot ? 'shot' : btn, c: pow, dx: Math.cos(a), dz: Math.sin(a), t: 0, aimZ: shot && stick && pad.mz ? pad.mz * 3.25 : undefined }, !shot);
+        this.setState(p, shot ? 'kick' : 'jump', shot ? 0.3 : 0.4);
+        if (shot) p.t = 0.1;
+        return;
+      }
       this.kickBtn(p, btn, pow, Math.cos(a), Math.sin(a), stick ? pad.mz : 0);
     }
 
@@ -337,6 +352,7 @@ export class Match {
         gx = lerp(gx, dx / d, w); gz = lerp(gz, dz / d, w);
         sprint = sprint || d > 2.2;
       }
+      if (this.heading(p)) { sprint = true; if (hyp(gx, gz) < 0.12) { gx = Math.cos(p.face); gz = Math.sin(p.face); } }
       p.tx = p.x + gx * 4; p.tz = p.z + gz * 4;
       if (hyp(gx, gz) < 0.12) { p.tx = p.x; p.tz = p.z; }
       p.sprint = sprint;
@@ -352,6 +368,18 @@ export class Match {
       if (n < 0) n = this.fastest(t);
       if (n >= 0 && n !== c.cur && !this.p[n].off) { c.cur = n; c.swCool = 0.35; }
     }
+  }
+  heading(p: Player) { return this.ball.head === p.id && this.ball.owner === p.id; }
+  startHead(p: Player) {
+    const b = this.ball, c = this.ctrl[p.team];
+    if (this.isGK(p) || !this.free(p) || c.headCool > 0 || this.heading(p)) return;
+    c.headWait = 0;
+    b.head = p.id; b.headT = 0;
+  }
+  dropHead() {
+    const b = this.ball;
+    if (b.head >= 0) this.ctrl[this.p[b.head].team].headCool = 1.2;
+    b.head = -1;
   }
   kickBtn(p: Player, btn: Btn, pow: number, dx: number, dz: number, aim: number, t?: number) {
     const kind: KickKind = btn === 'shoot' ? 'shot' : btn;
@@ -421,11 +449,12 @@ export class Match {
       if (p.st === 'run' || p.st === 'kick' || p.st === 'celebrate') {
         const dx = p.tx - p.x, dz = p.tz - p.z, d = hyp(dx, dz);
         let v = this.maxSpeed(p, p.sprint);
-        if (has) v *= p.sprint ? 0.9 : 0.95;
+        const heads = this.heading(p); // 足元で運ぶより速いが、曲がりにくく疲れやすい
+        if (has) v *= heads ? 1.06 : p.sprint ? 0.9 : 0.95;
         if (p.st === 'kick') v *= 0.6;
         if (d < 1.6) v = Math.min(v, d * 5);
         if (d > 0.06 && !locked) { wx = (dx / d) * v; wz = (dz / d) * v; }
-        if (has && p.sprint) acc = 21;
+        if (has && p.sprint) acc = heads ? 13 : 21;
       } else if (p.st === 'slide') { acc = p.t < 0.42 ? 3 : 26; }
       else if (p.st === 'dive') acc = p.t < 0.45 ? 1 : 22;
       else acc = 16;
@@ -448,7 +477,7 @@ export class Match {
       // 体力
       if (this.phase === 'play') {
         const sta = this.attr(p, 'sta'), scale = 5 / this.opts.halfMinutes;
-        p.stamina = clamp(p.stamina - (sp > 7 ? 0.0021 : 0.0004) * (1.35 - 0.7 * sta) * scale * DT * 1.2, 0.1, 1);
+        p.stamina = clamp(p.stamina - (this.heading(p) ? 0.006 : sp > 7 ? 0.0021 : 0.0004) * (1.35 - 0.7 * sta) * scale * DT * 1.2, 0.1, 1);
       }
       p.x = clamp(p.x, -HL - 3.5, HL + 3.5); p.z = clamp(p.z, -HW - 3, HW + 3);
     }
@@ -474,6 +503,16 @@ export class Match {
       const thr = r.type === 'throwin', gap = thr ? 0 : k.kick ? 0.45 : 0.9;
       k.x = r.x - Math.cos(k.face) * gap; k.z = r.z - Math.sin(k.face) * gap;
       b.x = r.x; b.z = r.z; b.y = thr ? 2.1 : 0; b.vx = b.vy = b.vz = 0;
+      return;
+    }
+    if (b.head >= 0 && (b.owner !== b.head || (b.headT += DT) > 3.2)) this.dropHead();
+    if (o && b.head === o.id) { // 頭の上で小さく弾ませる
+      const k = 1 - Math.exp(-22 * DT);
+      b.vx = o.vx; b.vz = o.vz; b.vy = 0;
+      b.x += o.vx * DT + (o.x + Math.cos(o.face) * 0.34 - b.x) * k;
+      b.z += o.vz * DT + (o.z + Math.sin(o.face) * 0.34 - b.z) * k;
+      const y = 1.68 + 0.5 * Math.abs(Math.sin(b.headT * 7.5));
+      b.y += (y - b.y) * (b.headT < 0.25 ? 1 - Math.exp(-14 * DT) : 1);
       return;
     }
     if (o) {
@@ -519,6 +558,13 @@ export class Match {
           }
           return;
         }
+        if (this.heading(o) && body < 0.95) { // 頭で運んでいる相手には、足元へ入れば崩せる
+          p.slid = true;
+          if (this.rng.next() < (behind ? 0.55 : 0.18)) { this.foul(p, o, behind ? 1 : 0.4); return; }
+          this.setState(o, 'stagger', 0.55); o.cool = 0.6;
+          this.release(o, o.vx * 0.7 + this.rng.range(-2, 2), 1.5, o.vz * 0.7 + this.rng.range(-2, 2));
+          return;
+        }
         if (body < 0.62) {
           p.slid = true;
           if (this.rng.next() < (behind ? 0.9 : 0.6)) { this.foul(p, o, behind ? 1.2 : 0.7); return; }
@@ -549,6 +595,7 @@ export class Match {
       if (c.sprint && hyp(c.vx, c.vz) > 7) rate *= 1.35;
       rate *= human ? (push ? 2 : 1.25) : ts.skill.steal;
       if (this.isHuman(c)) rate *= 0.85;
+      if (this.heading(c)) rate *= 0.6; // 高い所にある球は取りにくい
       if (gk) rate = 6;
       if (this.rng.next() < rate * DT) {
         this.setState(c, 'stagger', 0.38);
@@ -579,6 +626,12 @@ export class Match {
     if (!near.length) return;
     if (b.y > 1.45) {
       if (b.y > 2.65 || b.vy > 3) return;
+      const h = near.find(({ p }) => this.isHuman(p) && this.ctrl[p.team].headWait > 0);
+      if (h && near.every(({ p }) => p.team === h.p.team)) { // 浮き球をそのまま頭で受けて走る
+        this.gain(h.p);
+        if (this.phase === 'play' && b.owner === h.p.id) { this.startHead(h.p); if (this.heading(h.p)) b.headT = 0.25; }
+        return;
+      }
       this.header(near.map((n) => n.p));
       return;
     }
@@ -664,7 +717,7 @@ export class Match {
   /** ボールを離す */
   release(p: Player, vx: number, vy: number, vz: number) {
     const b = this.ball;
-    b.owner = -1; b.held = false; b.kickId++;
+    b.owner = -1; b.held = false; b.kickId++; b.head = -1;
     b.vx = vx; b.vy = vy; b.vz = vz; b.ax = b.az = 0;
     p.contact = b.kickId;
     this.path = predict(b);
@@ -825,7 +878,7 @@ export class Match {
     if (r.type !== 'kickoff' || this.clock > 1) this.applySubs();
     this.phase = 'ready'; this.phaseT = 0; this.restart = r; this.next = null;
     b.x = b.ox = r.x; b.z = b.oz = r.z; b.y = b.oy = 0; b.vx = b.vy = b.vz = b.ax = b.az = 0;
-    b.held = false; b.shotBy = -1; b.kickId++;
+    b.held = false; b.shotBy = -1; b.kickId++; b.head = -1;
     this.poss = t; this.pass = null; this.offside = []; this.noDirect = -1;
     for (const p of this.p) {
       this.setState(p, 'run', 0);

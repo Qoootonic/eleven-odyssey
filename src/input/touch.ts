@@ -15,9 +15,20 @@ const FACES: { id: Btn; key: string; at: [number, number]; att: string; def: str
   { id: 'pass', key: 'A', at: [0, 1], att: 'パス', def: '切替' }, { id: 'long', key: 'B', at: [1, 0], att: 'ロング', def: '寄せる' },
   { id: 'shoot', key: 'X', at: [-1, 0], att: 'シュート', def: 'スライド' }, { id: 'through', key: 'Y', at: [0, -1], att: 'スルー', def: 'GK' },
 ];
+/** はじくボタンの方式。攻撃と守備でボタンが入れ替わる */
+const FLICKS: { id: Btn; at: [number, number]; att?: string; def?: string }[] = [
+  { id: 'pass', at: [0, 1], att: 'パス<small>↕ 浮き球</small>', def: '切替<small>はじく向きへ</small>' },
+  { id: 'shoot', at: [1, 0], att: 'シュート<small>↑ループ ↓巻く<br>↔ 強く</small>', def: 'スライド' },
+  { id: 'through', at: [0, -1], att: 'スルー<small>↕ 浮き球</small>', def: 'GK<small>飛び出し</small>' },
+  { id: 'long', at: [-1, 0], def: 'プレス<small>↔ 待ち構え<br>↑ 味方も</small>' },
+];
+/** ボタンに触れた後、これだけ動いたらはじいたと見なす(px) */
+const SLIDE = 20;
+/** 触れている間のボタン。mod ははじいた向き、cursor は離したときに選手を切り替える指 */
+interface Hold { f: Face; x: number; y: number; mod?: 1 | 2 | 3; dx: number; dy: number; cursor?: boolean; sent?: boolean }
 interface Stick { id: number; ox: number; oy: number; x: number; y: number; run?: boolean; log: [number, number, number][] }
 interface Gesture { id: number; x0: number; y0: number; t0: number; held: Btn | null; done: boolean }
-interface Pulse { btn: Btn | 'head'; power: number; dx: number; dz: number; on: boolean }
+interface Pulse { btn: Btn | 'head'; power: number; dx: number; dz: number; on: boolean; mod?: 1 }
 
 /** スマホ用の2つの操作方式。指ごとに別々に追うので同時押しできる */
 export class Touch {
@@ -29,7 +40,9 @@ export class Touch {
   call = false;
   private stick: Stick | null = null;
   private gest: Gesture | null = null;
-  private btns = new Map<number, Face>();
+  private btns = new Map<number, Hold>();
+  /** 指を離したボタン。短く触れたときも、押したことを必ず1ステップ伝える */
+  private tail: Hold[] = [];
   private pulses: Pulse[] = [];
   private visible = false;
   private editing = false;
@@ -49,16 +62,17 @@ export class Touch {
     document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
   }
 
-  reset() { this.stick = null; this.gest = null; this.btns.clear(); this.pulses = []; }
+  reset() { this.stick = null; this.gest = null; this.btns.clear(); this.tail = []; this.pulses = []; }
   private unit() { return clamp(Math.min(stage.h * 0.15, stage.w * 0.08), 44, 74) * settings.size; }
   private center(g: GroupId): [number, number] { return [settings.pos[g][0] * stage.w, settings.pos[g][1] * stage.h]; }
   private hit(x: number, y: number): Face | null {
     const u = this.unit(), [cx, cy] = this.center('btns'), [dx, dy] = this.center('dash');
     let best: Face | null = null, bd = u * 0.85;
     const test = (f: Face, X: number, Y: number) => { const d = Math.hypot(x - X, y - Y); if (d < bd) (bd = d), (best = f); };
-    for (const f of FACES) test(f.id, cx + f.at[0] * u * 0.98, cy + f.at[1] * u * 0.98);
+    if (settings.touch === 'flick') { for (const f of FLICKS) if (this.attack ? f.att : f.def) test(f.id, cx + f.at[0] * u * 1.06, cy + f.at[1] * u * 1.06); }
+    else for (const f of FACES) test(f.id, cx + f.at[0] * u * 0.98, cy + f.at[1] * u * 0.98);
     test('dash', dx, dy);
-    if (this.attack) test('head', dx - u * 1.12, dy);
+    if (this.attack && settings.touch !== 'flick') test('head', dx - u * 1.12, dy);
     return best;
   }
 
@@ -72,10 +86,10 @@ export class Touch {
       return;
     }
     if ((e.target as HTMLElement).closest('.t-pause')) { this.onPause(); return; }
-    if ((e.target as HTMLElement).closest('.t-gk')) { this.btns.set(e.pointerId, 'through'); return; }
-    if (settings.touch === 'pad') {
+    if ((e.target as HTMLElement).closest('.t-gk')) { this.btns.set(e.pointerId, { f: 'through', x, y, dx: 0, dy: 0 }); return; }
+    if (settings.touch !== 'puni') {
       const f = this.hit(x, y);
-      if (f) this.btns.set(e.pointerId, f);
+      if (f) this.btns.set(e.pointerId, { f, x, y, dx: 0, dy: 0, cursor: settings.touch === 'flick' && f === 'pass' && !this.attack });
       else if (x < stage.w * 0.5 && !this.stick) { const [cx, cy] = this.center('stick'); this.stick = { id: e.pointerId, ox: cx, oy: cy, x, y, log: [[e.timeStamp, x, y]] }; }
     } else if (x < stage.w / 2) { if (!this.stick) this.stick = { id: e.pointerId, ox: x, oy: y, x, y, log: [[e.timeStamp, x, y]] }; }
     else if (!this.gest) this.gest = { id: e.pointerId, x0: x, y0: y, t0: performance.now(), held: null, done: false };
@@ -110,7 +124,12 @@ export class Touch {
       }
     } else if (this.btns.has(e.pointerId) && settings.touch === 'pad') {
       const f = this.hit(x, y); // 指をずらして隣のボタンへ
-      if (f) this.btns.set(e.pointerId, f);
+      if (f) this.btns.get(e.pointerId)!.f = f;
+    } else if (this.btns.has(e.pointerId) && settings.touch === 'flick') {
+      const h = this.btns.get(e.pointerId)!;
+      h.dx = x - h.x; h.dy = y - h.y;
+      h.mod = Math.hypot(h.dx, h.dy) < SLIDE ? undefined : Math.abs(h.dx) > Math.abs(h.dy) ? 3 : h.dy < 0 ? 1 : 2; // 戻せば取り消せる
+      if (h.f === 'dash' && h.mod === 1 && !h.sent && this.attack) { h.sent = true; this.pulses.push({ btn: 'head', power: 0.1, dx: 0, dz: 0, on: false }); }
     }
   }
   private up(e: PointerEvent, cancel: boolean) {
@@ -120,6 +139,11 @@ export class Touch {
     if (g?.id === e.pointerId) {
       if (!g.held && !g.done && !cancel) this.pulses.push({ btn: 'pass', power: 0.1, dx: 0, dz: 0, on: false });
       this.gest = null;
+    }
+    const h = this.btns.get(e.pointerId);
+    if (h && !cancel) {
+      if (h.cursor) { const d = Math.hypot(h.dx, h.dy) || 1; this.pulses.push({ btn: 'pass', power: 0.1, dx: h.dx / d, dz: h.dy / d, on: false, ...(h.mod && { mod: 1 as const }) }); }
+      else this.tail.push(h);
     }
     this.btns.delete(e.pointerId);
   }
@@ -135,7 +159,8 @@ export class Touch {
       s.run = d > (s.run ? keep : on);
       if (s.run) p.dash = true;
     }
-    for (const f of this.btns.values()) p[f] = true;
+    for (const h of [...this.btns.values(), ...this.tail]) if (!h.cursor) { p[h.f] = true; if (h.mod && h.f !== 'dash') p.mod = h.mod; }
+    this.tail = [];
     const g = this.gest;
     if (g && !g.done && !g.held && performance.now() - g.t0 > LONG * 1000) g.held = this.attack ? 'shoot' : 'long';
     if (g?.held) p[g.held] = true;
@@ -144,7 +169,8 @@ export class Touch {
       if (q.on) this.pulses.shift(); // 離したことを1ステップ伝える
       else {
         q.on = true; p[q.btn] = true; p.power = q.power;
-        if (q.btn !== 'head' && (q.btn === 'shoot' || Math.hypot(p.mx, p.mz) < 0.25)) { p.mx = q.dx; p.mz = q.dz; }
+        if (q.mod) { p.mod = q.mod; p.mx = q.dx; p.mz = q.dz; }
+        else if (q.btn !== 'head' && settings.touch === 'puni' && (q.btn === 'shoot' || Math.hypot(p.mx, p.mz) < 0.25)) { p.mx = q.dx; p.mz = q.dz; }
       }
     }
   }
@@ -155,7 +181,7 @@ export class Touch {
     this.el.hidden = !show && !editing;
     if (this.el.hidden) return;
     this.el.classList.toggle('edit', editing);
-    const mode = editing ? 'pad' : settings.touch, u = this.unit();
+    const mode = editing && settings.touch === 'puni' ? 'pad' : settings.touch, u = this.unit();
     const key = [mode, attack, this.power, this.call, stage.w, stage.h, settings.size, settings.opacity, editing, JSON.stringify(settings.pos)].join();
     if (key !== this.key) {
       this.key = key;
@@ -166,6 +192,11 @@ export class Touch {
         this.el.innerHTML = `${pause}<div class="t-base" style="${at(sx, sy, u * 2.5)}"></div><div class="t-knob" style="${at(sx, sy, u * 1.15)}"></div>
           ${FACES.map((f) => `<div class="t-btn t-${f.id} ${f.id === 'shoot' && attack && this.power ? 't-super' : ''}" data-f="${f.id}" style="${at(bx + f.at[0] * u * 0.98, by + f.at[1] * u * 0.98, u * 1.12)}">${this.call && f.id !== 'shoot' ? '呼ぶ' : attack ? (f.id === 'shoot' && this.power ? '必殺' : f.att) : f.def}</div>`).join('')}
           <div class="t-btn t-dash" data-f="dash" style="${at(dx, dy, u)}">ダッシュ</div>${attack || editing ? `<div class="t-btn t-head" data-f="head" style="${at(dx - u * 1.12, dy, u)}">ヘッド</div>` : ''}`;
+      } else if (mode === 'flick') {
+        const [sx, sy] = this.center('stick'), [bx, by] = this.center('btns'), [dx, dy] = this.center('dash');
+        this.el.innerHTML = `${pause}<div class="t-base" style="${at(sx, sy, u * 2.5)}"></div><div class="t-knob" style="${at(sx, sy, u * 1.15)}"></div>
+          ${FLICKS.filter((f) => (attack ? f.att : f.def)).map((f) => `<div class="t-btn t-fl t-${f.id} ${f.id === 'shoot' && attack && this.power ? 't-super' : ''}" data-f="${f.id}" style="${at(bx + f.at[0] * u * 1.06, by + f.at[1] * u * 1.06, u * 1.24)}"><span>${this.call && f.id !== 'shoot' ? '呼ぶ' : attack ? (f.id === 'shoot' && this.power ? '必殺<small>最大まで長押し</small>' : f.att) : f.def}</span></div>`).join('')}
+          <div class="t-btn t-fl t-dash" data-f="dash" style="${at(dx, dy, u * 1.12)}"><span>ダッシュ${attack ? '<small>↑ ヘッド</small>' : ''}</span></div>`;
       } else {
         this.el.innerHTML = `${pause}<div class="t-base" hidden></div><div class="t-knob" hidden></div>${attack || this.call ? '' : '<div class="t-gk">GK<br>前へ</div>'}
           <div class="t-hint">${this.power ? '<b>最大まで長押し：必殺シュート</b>' : this.call ? 'タップ：パスを呼ぶ' : attack ? 'タップ：パス<br>長押し：シュート<br>上フリック：スルーパス<br>横フリック：ロングパス<br>下フリック：ヘディングダッシュ' : 'タップ：選手切替<br>長押し：体を寄せる<br>フリック：スライディング'}</div>`;
@@ -181,7 +212,7 @@ export class Touch {
     const dx = s ? s.x - s.ox : 0, dy = s ? s.y - s.oy : 0, d = Math.hypot(dx, dy), k = d > R ? R / d : 1;
     knob.style.transform = `translate(${dx * k}px,${dy * k}px)`;
     base.classList.toggle('run', !!s?.run); knob.classList.toggle('run', !!s?.run);
-    const on = new Set(this.btns.values());
+    const on = new Set([...this.btns.values()].map((h) => h.f));
     this.el.querySelectorAll<HTMLElement>('[data-f]').forEach((b) => b.classList.toggle('on', on.has(b.dataset.f as Face)));
   }
 }

@@ -47,8 +47,8 @@ export interface TeamState {
 export interface Ctrl {
   cur: number;
   prev: Pad;
-  charge: { btn: Btn; t: number } | null;
-  buf: { btn: Btn; c: number; t: number } | null;
+  charge: { btn: Btn; t: number; mod?: number } | null;
+  buf: { btn: Btn; c: number; t: number; mod?: number } | null;
   swCool: number;
   /** ヘディングダッシュを押してからの受付時間と、次に使えるまでの時間 */
   headWait: number;
@@ -354,16 +354,18 @@ export class Match {
       }
       if (c.charge) {
         c.charge.t += DT;
+        if (pad.mod && pad[c.charge.btn]) c.charge.mod = pad.mod;
         if (!pad[c.charge.btn] || c.charge.t >= CHARGE_TIME) {
-          c.buf = { btn: c.charge.btn, c: clamp((c.charge.t - 0.06) / (CHARGE_TIME - 0.06), 0, 1), t: 1.1 };
+          const { btn, mod = 0 } = c.charge, up = btn === 'pass' && (mod === 1 || mod === 2); // パスを上下にはじくと浮き球
+          c.buf = { btn: up ? 'long' : btn, c: clamp((c.charge.t - 0.06) / (CHARGE_TIME - 0.06), 0, 1), t: 1.1, ...(mod && !up && { mod }) };
           c.charge = null;
         }
       }
     } else {
       c.charge = c.buf = null;
-      if (r) { if (pressed('pass')) this.switchPlayer(t); }
+      if (r) { if (pressed('pass')) this.switchPlayer(t, pad); }
       else {
-        if (pressed('pass')) { this.switchPlayer(t); p = this.p[c.cur]; }
+        if (pressed('pass')) { this.switchPlayer(t, pad); p = this.p[c.cur]; }
         if (pressed('shoot') && this.free(p) && !this.isGK(p)) {
           const a = stick ? atan2(pad.mz, pad.mx) : p.face;
           this.slide(p, a);
@@ -377,12 +379,12 @@ export class Match {
       this.setCur(t, k.id);
       if (stick) k.face += clamp(angDiff(atan2(pad.mz, pad.mx), k.face), -4 * DT, 4 * DT);
       if (c.buf && this.phaseT > 0.25 && k.st === 'run') {
-        const { btn, c: pow } = c.buf;
+        const { btn, c: pow, mod } = c.buf;
         c.buf = null;
         const dx = cos(k.face), dz = sin(k.face);
-        if (r.type === 'penalty') this.startKick(k, { kind: 'shot', c: pow, dx, dz, t: 0.3, aimZ: stick ? pad.mz * 3.3 : 0 });
+        if (r.type === 'penalty') this.startKick(k, { kind: 'shot', c: pow, dx, dz, t: 0.3, mod, aimZ: stick ? pad.mz * 3.3 : 0 });
         else if (r.type === 'throwin') this.startKick(k, { kind: btn === 'long' || btn === 'shoot' ? 'long' : 'pass', c: pow, dx, dz, t: 0.15 });
-        else this.kickBtn(k, btn, pow, dx, dz, stick ? pad.mz : 0, 0.18);
+        else this.kickBtn(k, btn, pow, dx, dz, stick ? pad.mz : 0, mod, 0.18);
       }
       return;
     }
@@ -391,7 +393,7 @@ export class Match {
     if (pad.head && !prev.head) { if (heading) this.dropHead(); else c.headWait = 1; }
     if (own === p && c.headWait > 0 && this.phase === 'play') this.startHead(p);
     if (own === p && this.free(p) && c.buf) {
-      const { btn, c: pow } = c.buf;
+      const { btn, c: pow, mod } = c.buf;
       c.buf = null;
       const a = stick ? atan2(pad.mz, pad.mx) : p.face;
       if (this.heading(p)) { // シュートは落として強いボレー、ほかは頭でつなぐ
@@ -402,12 +404,12 @@ export class Match {
         if (shot) p.t = 0.1;
         return;
       }
-      if (btn === 'shoot' && pow >= 1 && this.canSuper(p)) {
+      if (btn === 'shoot' && pow >= 1 && mod !== 1 && mod !== 2 && this.canSuper(p)) {
         const g = this.p[this.teams[1 - t].gk];
         this.startSuper(p, stick && Math.abs(pad.mz) > 0.3 ? Math.sign(pad.mz) : g.z > 0 ? -1 : 1);
         return;
       }
-      this.kickBtn(p, btn, pow, cos(a), sin(a), stick ? pad.mz : 0);
+      this.kickBtn(p, btn, pow, cos(a), sin(a), stick ? pad.mz : 0, mod);
     }
 
     // 移動
@@ -429,7 +431,12 @@ export class Match {
         if (!stick && need < 3.5 && d < 1) { gx *= 0.4; gz *= 0.4; }
       } else if (this.phase === 'play' && pad.long && own && own.team !== t && !b.held) {
         // 体を寄せる：相手とゴールの間から自動で詰める
-        const lead = 0.25, tx = b.x + own.vx * lead, tz = b.z + own.vz * lead;
+        const lead = 0.25;
+        let tx = b.x + own.vx * lead, tz = b.z + own.vz * lead;
+        if (pad.mod === 3) { // マッチアップ：奪いに行かず、ゴールとの間で待ち構える
+          const hx = -HL * this.dir[t] - tx, hz = -tz, h = hyp(hx, hz) || 1, k = Math.min(2.4, h * 0.5) / h;
+          tx += hx * k; tz += hz * k;
+        }
         const dx = tx - p.x, dz = tz - p.z, d = hyp(dx, dz) || 1;
         const w = stick ? 0.65 : 1;
         gx = lerp(gx, dx / d, w); gz = lerp(gz, dz / d, w);
@@ -470,9 +477,9 @@ export class Match {
     if (b.head >= 0) this.ctrl[this.p[b.head].team].headCool = 1.2;
     b.head = -1;
   }
-  kickBtn(p: Player, btn: Btn, pow: number, dx: number, dz: number, aim: number, t?: number) {
+  kickBtn(p: Player, btn: Btn, pow: number, dx: number, dz: number, aim: number, mod?: number, t?: number) {
     const kind: KickKind = btn === 'shoot' ? 'shot' : btn;
-    this.startKick(p, { kind, c: pow, dx, dz, t: t ?? (kind === 'shot' ? 0.12 : 0.05), aimZ: kind === 'shot' && aim ? aim * 3.25 : undefined });
+    this.startKick(p, { kind, c: pow, dx, dz, t: t ?? (kind === 'shot' ? 0.12 : 0.05), aimZ: kind === 'shot' && aim ? aim * 3.25 : undefined, ...(mod && { mod }) });
   }
   startKick(p: Player, k: Kick) {
     this.setState(p, 'kick', k.t + 0.2);
@@ -506,8 +513,16 @@ export class Match {
     }
     return best;
   }
-  switchPlayer(t: TeamId) {
-    const n = this.bestDefender(t, this.ctrl[t].cur);
+  /** 選手切替。はじいたときは、その向きにいる選手へ */
+  switchPlayer(t: TeamId, pad?: Pad) {
+    const cur = this.ctrl[t].cur, c = this.p[cur];
+    let n = -1, bs = 1e9;
+    if (pad?.mod && hyp(pad.mx, pad.mz) > 0.25) for (const q of this.mates(t)) {
+      if (q === c || this.isGK(q)) continue;
+      const D = hyp(q.x - c.x, q.z - c.z), da = Math.abs(angDiff(atan2(q.z - c.z, q.x - c.x), atan2(pad.mz, pad.mx))), s = D * (1 + da * 1.5);
+      if (da < 1 && s < bs) (bs = s), (n = q.id);
+    }
+    if (n < 0) n = this.bestDefender(t, cur);
     if (n >= 0 && this.solo[t] < 0) { this.ctrl[t].cur = n; this.ctrl[t].swCool = 1.6; }
   }
   slide(p: Player, a: number) {
@@ -677,7 +692,7 @@ export class Match {
       const d = hyp(p.x - b.x, p.z - b.z);
       if (d > 1.05) continue;
       const gk = this.isGK(p) && this.inBox(t, b.x, b.z);
-      const human = this.isHuman(p), push = human && this.ctrl[t].prev.long;
+      const human = this.isHuman(p), push = human && this.ctrl[t].prev.long && this.ctrl[t].prev.mod !== 3;
       const front = -((p.x - c.x) * cos(c.face) + (p.z - c.z) * sin(c.face)) / (hyp(p.x - c.x, p.z - c.z) || 1); // 1=真後ろ
       const def = this.attr(p, 'def'), keep = (this.attr(c, 'pas') + this.attr(c, 'spd')) / 2;
       let rate = 1.5 + 2.2 * def - 1.1 * keep;

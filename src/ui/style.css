@@ -162,6 +162,7 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 .t-knob { border-radius: 50%; background: #fff; opacity: calc(var(--o) + .15); }
 .t-knob.run { background: var(--sun); opacity: .95; } .t-knob.run::after { content: "ダッシュ"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink); font-size: 11px; font-weight: 900; white-space: nowrap; }
 .t-btn { border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 900; line-height: 1; white-space: nowrap; background: var(--navy); border: 3px solid #fff; opacity: var(--o); }
+.t-fl { text-align: center; } .t-fl span { line-height: 1.1; } .t-fl small { display: block; margin-top: 2px; font-size: 9.5px; font-weight: 700; line-height: 1.1; }
 .t-shoot { background: var(--hot); } .t-through { background: #0d8a5f; } .t-long { background: #1c5fd0; } .t-dash { background: #6a4bd0; } .t-head { background: #c2570c; }
 .t-btn.on { opacity: 1; background: var(--sun); color: var(--ink); transform: scale(1.08); }
 #touch > .t-pause { pointer-events: auto; right: max(14px, var(--sr)); top: max(10px, var(--st)); width: 48px; height: 44px; display: flex; gap: 7px; align-items: center; justify-content: center; background: rgb(10 23 64 / .6); }

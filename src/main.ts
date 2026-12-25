@@ -562,16 +562,16 @@ let cfgTab: 'play' | 'ctrl' | 'view' = 'ctrl';
 function config(back: () => void) {
   const h: Record<string, () => void> = { back, 't-play': () => { cfgTab = 'play'; config(back); }, 't-ctrl': () => { cfgTab = 'ctrl'; config(back); }, 't-view': () => { cfgTab = 'view'; config(back); }, keys: () => keys(() => config(back)), edit: () => editPad(() => config(back)), sound: () => sounds(() => config(back)) };
   const redo = () => { saveSettings(); config(back); };
-  const how = settings.touch === 'puni' ? `左半分をゆっくりなぞると小走り、${DASH_HOW[settings.dash]}。右半分はタップでパス、長押しでシュート、上へはじくとスルーパス、横へはじくとロングパス、下へはじくとヘディングダッシュ。` : `左のスティックで移動、右のボタンでパスやシュート。スティックをゆっくり倒すと小走り、${DASH_HOW[settings.dash]}。`;
+  const how = settings.touch === 'puni' ? `左半分をゆっくりなぞると小走り、${DASH_HOW[settings.dash]}。右半分はタップでパス、長押しでシュート、上へはじくとスルーパス、横へはじくとロングパス、下へはじくとヘディングダッシュ。` : settings.touch === 'flick' ? `ボタンを押したままはじくと、蹴り方が変わります。パスとスルーは上下で浮き球、シュートは上でループ、下で巻く、横で強く。守備のプレスは横で待ち構え、上で味方も呼びます。切替は、はじいた向きの選手へ。` : `左のスティックで移動、右のボタンでパスやシュート。スティックをゆっくり倒すと小走り、${DASH_HOW[settings.dash]}。`;
   const body = cfgTab === 'play' ? [
     choice(h, 'sup', '必殺シュート', settings.special ? 'y' : 'n', [['y', 'あり'], ['n', 'なし']], (v) => { settings.special = v === 'y'; redo(); }),
     choice(h, 'rep', 'ゴールのリプレイ', settings.replay ? 'y' : 'n', [['y', 'あり'], ['n', 'なし']], (v) => { settings.replay = v === 'y'; redo(); }),
     '<p>必殺シュートは、ゲージがたまった時にシュートを最大まで長押しすると打てます。</p>',
   ] : cfgTab === 'ctrl' ? [
-    choice(h, 'touch', 'スマホの操作', settings.touch, [['puni', 'なぞり操作'], ['pad', '画面のコントローラー']], (v) => { settings.touch = v; redo(); }),
+    choice(h, 'touch', 'スマホの操作', settings.touch, [['puni', 'なぞり操作'], ['flick', 'はじくボタン'], ['pad', '画面のコントローラー']], (v) => { settings.touch = v; redo(); }),
     choice(h, 'dash', 'ダッシュ', settings.dash, [['flick', 'はじく'], ['always', 'いつも'], ['far', '大きく倒す']], (v) => { settings.dash = v; redo(); }),
     `<p>${how}</p>`,
-    `<div class="row"><button class="btn" data-nav="edit" ${settings.touch === 'pad' ? '' : 'disabled'}><span>大きさ・位置・濃さを調整</span></button><button class="btn" data-nav="keys"><span>キーとパッドの割り当て</span></button></div>`,
+    `<div class="row"><button class="btn" data-nav="edit" ${settings.touch === 'puni' ? 'disabled' : ''}><span>大きさ・位置・濃さを調整</span></button><button class="btn" data-nav="keys"><span>キーとパッドの割り当て</span></button></div>`,
   ] : [
     choice(h, 'q', '画質', settings.quality, [['auto', '自動'], ['low', '軽い'], ['mid', '標準'], ['high', 'きれい']], (v) => { settings.quality = v; quality.apply(); redo(); }),
     choice(h, 'cam', '選手の大きさ', settings.cam, [['small', '小さい'], ['mid', 'ふつう'], ['big', '大きい']], (v) => { settings.cam = v; redo(); }),
@@ -895,7 +895,7 @@ function tick(now: number) {
   if (drill && live && !ui.open) {
     const d = drill.def, dev = input.device === 'touch' ? settings.touch : input.device;
     // 割り当てを変えていても正しいキー名で案内する
-    const how = dev === 'puni' ? d.how.puni : dev === 'key' ? d.how.key.replace(/Shift|[DZXCV](?![a-z])/g, (c) => keyName(input.bind.key[KEY_OF[c]])) : input.device === 'touch' ? d.how.pad.replace(/[ABXY](?![a-z])|RB|LB/g, (c) => TOUCH_OF[c]) : d.how.pad;
+    const how = dev === 'puni' || dev === 'flick' ? d.how[dev] : dev === 'key' ? d.how.key.replace(/Shift|[DZXCV](?![a-z])/g, (c) => keyName(input.bind.key[KEY_OF[c]])) : input.device === 'touch' ? d.how.pad.replace(/[ABXY](?![a-z])|RB|LB/g, (c) => TOUCH_OF[c]) : d.how.pad;
     hud.panel(`<div class="now"><b>${d.name}</b>${d.goal ? `<span>${drill.count} / ${d.goal}</span>` : `<span>${drill.count}得点</span>`}${drill.last === 'ok' ? '<em>成功！</em>' : drill.last === 'ng' ? '<em class="ng">もう一度</em>' : ''}</div><p>${esc(how)}</p>`);
     view.mark = drill.mark;
     if (drill.clear) drillEnd();

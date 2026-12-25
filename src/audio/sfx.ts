@@ -1,5 +1,7 @@
 /** 効果音と歓声。録音は使わず、すべて計算で作る */
-export type Sfx = 'kick' | 'shot' | 'whistle' | 'whistleLong' | 'whistleEnd' | 'post' | 'net' | 'save' | 'tick' | 'ok' | 'cheer' | 'groan' | 'crowd' | 'super';
+/** 用意する順。よく使う短い音が先。ここに書いた音だけが鳴る */
+export const SFX = ['ok', 'tick', 'kick', 'shot', 'trap', 'bounce', 'slide', 'dash', 'tackle', 'whistle', 'net', 'save', 'post', 'whistleLong', 'whistleEnd', 'super', 'fanfare', 'cheer', 'groan', 'crowd'] as const;
+export type Sfx = (typeof SFX)[number];
 const TAU = Math.PI * 2;
 
 export function synth(name: Sfx, rate: number): Float32Array<ArrayBuffer>[] {
@@ -19,15 +21,27 @@ export function synth(name: Sfx, rate: number): Float32Array<ArrayBuffer>[] {
     return e * (0.55 + 0.35 * trill) * (Math.sin(TAU * 2750 * u + 0.9 * trill) * 0.5 + Math.sin(TAU * 3080 * u - 0.7 * trill) * 0.3 + rnd() * 0.07);
   };
   switch (name) {
-    case 'kick': case 'shot': {
-      const hard = name === 'shot', b = band(hard ? 900 : 700, 0.8);
-      return [make(hard ? 0.24 : 0.15, (t) => Math.sin(TAU * (hard ? 75 : 95) * t + (hard ? 9 : 6) * (1 - Math.exp(-t * 45))) * Math.exp(-t * (hard ? 17 : 27)) * 0.85 + b(rnd()) * Math.exp(-t * 85) * (hard ? 1.5 : 0.9))];
+    // スマホの小さなスピーカーは低い音がほとんど出ないので、200〜2000Hzに芯を置く
+    case 'kick': { const b = band(1300, 0.9); return [make(0.17, (t) => Math.sin(TAU * 210 * t + 5 * (1 - Math.exp(-t * 60))) * Math.exp(-t * 26) * 0.7 + Math.sin(TAU * 470 * t) * Math.exp(-t * 48) * 0.4 + b(rnd()) * Math.exp(-t * 75) * 1.5)]; }
+    case 'shot': { const b = band(1000, 0.7), c = band(2600, 0.9); return [make(0.32, (t) => Math.tanh(Math.sin(TAU * 150 * t + 9 * (1 - Math.exp(-t * 40))) * Math.exp(-t * 14) * 0.75 + Math.sin(TAU * 390 * t) * Math.exp(-t * 26) * 0.4 + b(rnd()) * Math.exp(-t * 34) * 1.3 + c(rnd()) * Math.exp(-t * 90) * 1.2))]; }
+    case 'trap': { const b = band(800, 1); return [make(0.09, (t) => Math.sin(TAU * 260 * t) * Math.exp(-t * 60) * 0.45 + b(rnd()) * Math.exp(-t * 90) * 0.8)]; }
+    case 'bounce': { const b = band(600, 1); return [make(0.14, (t) => Math.sin(TAU * 230 * t + 3 * (1 - Math.exp(-t * 50))) * Math.exp(-t * 34) * 0.6 + Math.sin(TAU * 520 * t) * Math.exp(-t * 45) * 0.35 + b(rnd()) * Math.exp(-t * 60) * 0.7)]; }
+    case 'slide': { const b = band(2100, 0.6); return [make(0.5, (t) => b(rnd()) * Math.min(1, t / 0.04) * Math.exp(-t * 6.5) * (0.75 + 0.25 * Math.sin(t * 130)))]; }
+    case 'dash': { const b = band(1100, 1.2), c = band(2500, 1.2); return [make(0.32, (t) => { const u = t / 0.32; return (b(rnd()) * (1 - u) + c(rnd()) * u) * Math.sin(Math.PI * u) ** 2 * 1.3; })]; }
+    case 'tackle': { const b = band(520, 0.8); return [make(0.2, (t) => b(rnd()) * Math.exp(-t * 28) * 1.7 + Math.sin(TAU * 190 * t) * Math.exp(-t * 30) * 0.5)]; }
+    case 'fanfare': { // ゴールの合図：タタタ・ターンと上がる金管風の和音
+      const notes = [[0, 0.13, 392, 494, 587], [0.14, 0.13, 392, 494, 587], [0.28, 0.13, 440, 554, 659], [0.42, 1.25, 523, 659, 784]];
+      return [make(1.75, (t) => { let v = 0;
+        for (const [at, len, ...hz] of notes) { const u = t - at; if (u < 0 || u > len + 0.12) continue;
+          const e = Math.min(1, u / 0.02) * (u > len ? 1 - (u - len) / 0.12 : 1) * (0.7 + 0.3 * Math.exp(-u * 5));
+          for (const f of hz) for (let k = 1; k <= 6; k++) v += Math.sin(TAU * f * k * u + (len > 1 ? 0.12 * k * Math.sin(TAU * 5.5 * u) * Math.min(1, u * 2) : 0)) / k ** 1.15 * e * 0.13; }
+        return Math.tanh(v * 1.3); })];
     }
     case 'whistle': return [make(0.42, blow(0.38))];
     case 'whistleLong': return [make(0.95, blow(0.9))];
     case 'whistleEnd': { const a = blow(0.3), b = blow(0.3, 0.42), c = blow(1.05, 0.84); return [make(1.95, (t) => a(t) + b(t) + c(t))]; }
     case 'post': return [make(0.9, (t) => [523, 1187, 1841, 2963].reduce((s, f, i) => s + Math.sin(TAU * f * t) * Math.exp(-t * (6 + i * 4)) * (0.4 / (i + 1)), 0) + rnd() * Math.exp(-t * 160) * 0.4)];
-    case 'net': { const b = band(3600, 0.7); return [make(0.45, (t) => b(rnd()) * Math.min(1, t / 0.02) * Math.exp(-t * 9) * (0.7 + 0.3 * Math.sin(t * 95)))]; }
+    case 'net': { const b = band(2900, 0.6), c = band(700, 0.8); return [make(0.7, (t) => b(rnd()) * Math.min(1, t / 0.015) * Math.exp(-t * 6.5) * (0.7 + 0.3 * Math.sin(t * 95)) * 1.1 + c(rnd()) * Math.exp(-t * 22) * 1.3)]; }
     case 'save': { const b = band(430, 1); return [make(0.2, (t) => b(rnd()) * Math.exp(-t * 32) * 2.4 + Math.sin(TAU * 120 * t) * Math.exp(-t * 32) * 0.5)]; }
     case 'tick': return [make(0.035, (t) => Math.sin(TAU * 1250 * t) * Math.exp(-t * 130) * 0.5)];
     case 'ok': return [make(0.14, (t) => (Math.sin(TAU * 784 * t) * Math.exp(-t * 30) + (t > 0.045 ? Math.sin(TAU * 1175 * t) * Math.exp(-(t - 0.045) * 30) : 0)) * 0.4)];

@@ -768,7 +768,7 @@ function scenes() {
 /** 1ステップ進めた後の、音・表示・録画と、前後半の区切り */
 function stepped(was: Match['phase']) {
   for (const e of match.events) {
-    hud.event(e, match); sound.event(e, match);
+    hud.event(e, match); sound.online = !!net; sound.event(e, match, side());
     if (pk || drill) continue;
     if (e.type === 'super') { slow = 0.75; chance = { t: 2.6, title: SUPERS[e.move - 1], note: `${e.name}　${match.teams[e.team].data.name}` }; }
     if (e.type === 'post') chance = { t: 1.2, title: '惜しい！', note: `${Math.floor(match.clock / 60) + 1}分　ゴールの枠に当たったシュート` };
@@ -842,6 +842,7 @@ function frame(now: number) {
   else if (ui.open && match.phase === 'halftime') sound.song('half', 0.8);
   else if (intro > 0) sound.song('ready', 0.8);
   else sound.song('match', ui.open ? 0.3 : 0.55);
+  sound.watch(live && !paused && !net?.paused ? match : null, side());
   sound.scene(live && !drill && !paused && !net?.paused ? match : null, 1, dt);
   const mine = match.ctrl[side()].cur;
   touch.power = live && !pk && !drill && match.teams[side()].human && match.canSuper(match.p[mine]) && match.owner()?.id === mine;

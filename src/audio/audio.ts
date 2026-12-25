@@ -11,7 +11,7 @@ import loseUrl from './assets/lose.mid?url';
 import bankUrl from './assets/odyssey.sf3?url';
 import { announce, hush, unlockVoice } from './voice.ts';
 import { loadBank, storeBank } from './bank.ts';
-import { synth, type Sfx } from './sfx.ts';
+import { SFX, synth, type Sfx } from './sfx.ts';
 
 declare const __SW__: boolean;
 export type SongId = 'menu' | 'ready' | 'match' | 'half' | 'win' | 'lose' | 'result';
@@ -41,6 +41,8 @@ export class Sound {
   private playing: { id: SongId; src: AudioBufferSourceNode; g: GainNode } | null = null;
   private duck = 1;
   private crowd = 0;
+  /** オンライン対戦中か（相手も人なので、得点の祝い方を自分の側だけにする） */
+  online = false;
   private worker: Worker | null | undefined;
   private lastFx = new Map<Sfx, number>();
   /** 読み込みの状態と、うまくいかなかった時のお知らせ。設定画面で見せる */
@@ -72,7 +74,7 @@ export class Sound {
   }
   private makeFx() {
     // まとめて作ると一瞬止まるので、1つずつ
-    const list: Sfx[] = ['ok', 'tick', 'kick', 'shot', 'whistle', 'whistleLong', 'whistleEnd', 'save', 'net', 'post', 'cheer', 'groan', 'crowd'];
+    const list: Sfx[] = [...SFX];
     const next = () => {
       const n = list.shift(), c = this.ctx;
       if (!n || !c) return;
@@ -98,7 +100,7 @@ export class Sound {
     if (c.currentTime - (this.lastFx.get(n) ?? -9) < gap) return;
     this.lastFx.set(n, c.currentTime);
     const s = c.createBufferSource(), g = c.createGain();
-    s.buffer = b; g.gain.value = vol; s.playbackRate.value = n === 'kick' || n === 'shot' ? 0.94 + Math.random() * 0.12 : 1;
+    s.buffer = b; g.gain.value = vol; s.playbackRate.value = n === 'kick' || n === 'shot' || n === 'trap' || n === 'bounce' ? 0.94 + Math.random() * 0.12 : 1;
     s.connect(g); g.connect(this.fx); s.start();
   }
 
@@ -195,16 +197,40 @@ export class Sound {
     let v = 0;
     if (m) {
       const near = Math.max(0, Math.abs(m.ball.x) - 18) / 34;
-      v = (m.phase === 'goal' ? 0.95 : m.phase === 'play' ? 0.3 + near * 0.4 : 0.26) * (0.45 + full * 0.55);
+      v = (m.phase === 'goal' ? 0.95 : m.phase === 'play' ? 0.24 + near * 0.4 : 0.24) * (0.45 + full * 0.55);
     }
     this.crowd += (v - this.crowd) * Math.min(1, dt * 1.6);
     if (Math.abs(this.crowdGain.gain.value - this.crowd) > 0.004) this.crowdGain.gain.value = this.crowd;
   }
-  event(e: MatchEvent, m: Match) {
+  private seen = { m: null as Match | null, owner: -1, vy: 0, slide: new Set<number>(), dash: false };
+  /** 試合の計算には手を加えず、選手とボールの動きを見て細かい音を足す */
+  watch(m: Match | null, side: 0 | 1) {
+    const s = this.seen;
+    if (!m) { s.m = null; return; }
+    const b = m.ball, slide = new Set(m.p.filter((p) => p.st === 'slide').map((p) => p.id));
+    const me = m.p[m.ctrl[side].cur], dash = m.teams[side].human && !!me && me.sprint && Math.hypot(me.vx, me.vz) > 6.8;
+    if (s.m === m && m.phase === 'play') {
+      if (b.owner !== s.owner && b.owner >= 0) {
+        const p = m.p[b.owner], q = m.p[s.owner];
+        if (q && q.team !== p.team) this.play('tackle', 0.6, 0.15); else this.play('trap', 0.5, 0.12);
+      }
+      if (b.owner < 0 && s.vy < -1.5 && b.vy >= 0 && b.y < 0.5) this.play('bounce', Math.min(0.7, 0.15 - s.vy * 0.06), 0.08);
+      for (const id of slide) if (!s.slide.has(id)) this.play('slide', 0.6, 0.1);
+      if (dash && !s.dash) this.play('dash', 0.35, 0.6);
+    }
+    this.seen = { m, owner: b.owner, vy: b.vy, slide, dash };
+  }
+  event(e: MatchEvent, m: Match, side: 0 | 1 = 0) {
     switch (e.type) {
-      case 'kick': if (e.power >= 0.95) this.play('shot', 0.9); else if (e.power > 0) this.play('kick', 0.3 + e.power * 0.5); break;
+      case 'kick': if (e.power >= 0.95) this.play('shot', 1); else if (e.power > 0) this.play('kick', 0.5 + e.power * 0.45); break;
       case 'whistle': this.play(e.kind === 'full' ? 'whistleEnd' : e.kind === 'half' || e.kind === 'start' ? 'whistleLong' : 'whistle', e.kind === 'out' ? 0.22 : 0.4, 0.3); break;
-      case 'goal': this.play('net', 0.7); this.play('cheer', 1, 1); break;
+      case 'goal': {
+        // 自分の得点は合図と大歓声、相手の得点はため息。1台での2人対戦ではどちらも祝う
+        const good = e.team === side || (m.teams[0].human && m.teams[1].human && !this.online);
+        this.play('net', 1); this.play('cheer', good ? 1 : 0.4, 1);
+        if (good) this.play('fanfare', 0.5, 1); else this.play('groan', 0.9, 1);
+        break;
+      }
       case 'super': this.play('super', 0.9); this.play('cheer', 0.45, 1); break;
       case 'post': this.play('post', 0.6, 0.2); this.play('groan', 0.8, 1); break;
       case 'save': this.play('save', 0.8, 0.2); this.play('groan', 0.6, 1); break;

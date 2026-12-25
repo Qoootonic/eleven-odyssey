@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BasicMIDI } from 'spessasynth_core';
 import { TEAMS } from '../src/data/teams/index.ts';
 import { RATE, renderSong } from '../src/audio/render.ts';
-import { synth, type Sfx } from '../src/audio/sfx.ts';
+import { SFX, synth } from '../src/audio/sfx.ts';
 import { line } from '../src/audio/voice.ts';
 import { Match } from '../src/sim/match.ts';
 
@@ -22,9 +22,15 @@ describe('BGM', () => {
   it('サウンドフォントでないファイルは失敗として分かる', async () => { await expect(renderSong(file('menu.mid'), new Uint8Array(500).buffer, no)).rejects.toThrow(); });
 });
 describe('効果音', () => {
-  const all: Sfx[] = ['kick', 'shot', 'whistle', 'whistleLong', 'whistleEnd', 'post', 'net', 'save', 'tick', 'ok', 'cheer', 'groan', 'crowd'];
   it('どれも鳴り、割れるほど大きくない', () => {
-    for (const n of all) for (const c of synth(n, 22050)) { const p = c.reduce((a, v) => Math.max(a, Math.abs(v)), 0); expect(Number.isFinite(p), n).toBe(true); expect(p, n).toBeGreaterThan(0.1); expect(p, n).toBeLessThan(1.6); }
+    for (const n of SFX) for (const c of synth(n, 22050)) { const p = c.reduce((a, v) => Math.max(a, Math.abs(v)), 0); expect(Number.isFinite(p), n).toBe(true); expect(p, n).toBeGreaterThan(0.1); expect(p, n).toBeLessThan(1.6); }
+  });
+  it('ボールの音は、低音の出ないスマホのスピーカーでも残る', () => {
+    for (const n of ['kick', 'shot', 'trap', 'bounce', 'net', 'save', 'fanfare'] as const) {
+      const [x] = synth(n, 44100), k = 1 / (1 + (2 * Math.PI * 350) / 44100); let y = 0, z = 0, px = 0, py = 0, hi = 0, all = 0;
+      for (const v of x) { y = k * (y + v - px); z = k * (z + y - py); px = v; py = y; hi += z * z; all += v * v; } // 350Hzより下を2段で削る
+      expect(hi / all, n).toBeGreaterThan(0.12);
+    }
   });
 });
 describe('実況', () => {

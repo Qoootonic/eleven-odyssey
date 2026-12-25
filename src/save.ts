@@ -1,4 +1,6 @@
-import { TEAMS } from './data/teams/index.ts';
+import { allCustom, setCustom, type Edits, type Growth } from './custom.ts';
+import type { Career } from './modes/career.ts';
+import { ALL } from './data/teams/index.ts';
 import { CUP_ROUNDS, place, table, thirds, type Comp, type Goal, type Scorer } from './modes/cup.ts';
 import { thawPk } from './modes/pk.ts';
 import type { GrassId } from './render/stadium.ts';
@@ -6,21 +8,25 @@ import { thaw } from './sim/match.ts';
 import { allPlans, setAllPlans, type Plan } from './team.ts';
 
 /** 途中で止めた試合 */
-export interface Mid { kind: 'match' | 'pk'; data: string; /** PK戦の前の試合 */ base?: string; venue: number; grass: GrassId; tie: Tie; comp: 'cup' | 'league' | null; fx: number; label: string }
+export interface Mid { kind: 'match' | 'pk'; data: string; /** PK戦の前の試合 */ base?: string; venue: number; grass: GrassId; /** 時間帯 */ time?: DayTime; tie: Tie; mode?: Mode; comp: CompId | null; fx: number; label: string }
 /** エキシビションで同点のとき：引き分け、延長とPK戦、すぐPK戦 */
 export type Tie = 'draw' | 'extra' | 'pk';
+export type CompId = 'cup' | 'league' | 'career';
+/** 遊び方：操作、監督、1人だけ操作、2人対戦、チャレンジ */
+export type Mode = 'play' | 'coach' | 'solo' | 'duo' | 'challenge';
+export type DayTime = 'day' | 'evening' | 'night';
 export interface Records {
   played: number; w: number; d: number; l: number; gf: number; ga: number; cups: number; leagues: number;
   best: { me: string; vs: string; g: [number, number] } | null;
   scorers: Scorer[];
   history: { kind: 'cup' | 'league'; me: string; place: string; at: number }[];
 }
-export interface Save { v: 1; at: number; cup: Comp | null; league: Comp | null; mid: Mid | null; records: Records; plans: Record<string, Plan> }
+export interface Save { v: 1; at: number; cup: Comp | null; league: Comp | null; mid: Mid | null; records: Records; plans: Record<string, Plan>; edits: Edits; growth: Growth; career: Career | null; /** チャレンジごとの星（1〜3） */ stars: Record<string, number> }
 
 const KEY = 'eleven-odyssey:save', slotKey = (i: number) => `eleven-odyssey:slot${i}`;
-const fresh = (): Save => ({ v: 1, at: 0, cup: null, league: null, mid: null, plans: {}, records: { played: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, cups: 0, leagues: 0, best: null, scorers: [], history: [] } });
+const fresh = (): Save => ({ v: 1, at: 0, cup: null, league: null, mid: null, plans: {}, edits: {}, growth: {}, career: null, stars: {}, records: { played: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, cups: 0, leagues: 0, best: null, scorers: [], history: [] } });
 
-const ids = new Set(TEAMS.map((t) => t.id));
+const ids = new Set(ALL.map((t) => t.id));
 const num = (...l: unknown[]) => l.every((n) => typeof n === 'number' && Number.isFinite(n));
 const fail = (m: string): never => { throw new Error(m); };
 function checkComp(c: Comp | null, kind: Comp['kind']) {
@@ -32,29 +38,50 @@ function checkComp(c: Comp | null, kind: Comp['kind']) {
   if (kind === 'cup') { if (c.groups.length !== 12 || c.round >= CUP_ROUNDS.length) fail('大会の組'); thirds(c); }
   table(c, 0); place(c);
 }
+const rec = (o: unknown): boolean => typeof o === 'object' && o !== null && !Array.isArray(o);
+const color = /^#[0-9a-f]{6}$/i, STATS = ['spd', 'sht', 'pas', 'def', 'sta'] as const;
+function checkCustom(s: Save) {
+  if (!rec(s.edits) || !rec(s.growth) || !rec(s.stars) || !num(...Object.values(s.stars))) fail('編集の内容');
+  for (const [id, e] of Object.entries(s.edits)) {
+    if (!ids.has(id) || !rec(e)) fail('編集したチーム');
+    for (const v of [e.name, e.code]) if (v !== undefined && (typeof v !== 'string' || !v || v.length > 14)) fail('チームの名前');
+    for (const k of [e.kit, e.away]) if (k !== undefined && (!rec(k) || !(['shirt', 'shorts', 'socks', 'accent', 'num'] as const).every((c) => color.test(String(k[c]))))) fail('ユニフォーム');
+    for (const p of Object.values(e.p ?? {})) if (!rec(p) || (p.name !== undefined && (typeof p.name !== 'string' || !p.name || p.name.length > 14)) || STATS.some((k) => p[k] !== undefined && !(num(p[k]) && p[k]! >= 1 && p[k]! <= 99)) || [[p.skin, 5], [p.hair, 4]].some(([v, n]) => v !== undefined && !(Number.isInteger(v) && v >= 0 && v < n!))) fail('編集した選手');
+  }
+  for (const [id, g] of Object.entries(s.growth)) if (!ids.has(id) || !rec(g) || !num(g.pt) || !rec(g.up) || !Object.values(g.up).every((u) => Array.isArray(u) && u.length === 5 && num(...u))) fail('育成の内容');
+  const c = s.career;
+  if (!c) return;
+  if (typeof c.name !== 'string' || !c.name || c.name.length > 14 || !ids.has(c.country) || !ids.has(c.club) || !['DF', 'MF', 'FW'].includes(c.pos) || !num(c.no, c.age, c.season, c.pts, c.call, c.skin, c.hair, c.half, c.apps, c.goals, c.assists, c.caps, c.titles, c.sum, ...STATS.map((k) => c[k])) || !Array.isArray(c.log)) fail('マイ選手');
+  checkComp(c.comp, c.world ? 'cup' : 'league');
+  if (!c.comp || c.comp.me !== (c.world ? c.country : c.club)) fail('マイ選手の大会');
+}
+/** 進行中の大会 */
+export const compOf = (k: CompId, s: Save = save): Comp | null => (k === 'career' ? s.career?.comp ?? null : s[k]);
 /** 中身を確かめて読み込む。壊れていれば例外 */
 export function parse(text: string): Save {
   const s = JSON.parse(text) as Save, r = s?.records;
   if (s?.v !== 1 || !r || !num(s.at, r.played, r.w, r.d, r.l, r.gf, r.ga, r.cups, r.leagues) || !Array.isArray(r.scorers) || !Array.isArray(r.history) || typeof s.plans !== 'object' || !s.plans) fail('セーブデータの形');
+  s.edits ??= {}; s.growth ??= {}; s.career ??= null; s.stars ??= {}; // 段階4までのデータには無い
+  checkCustom(s);
   checkComp(s.cup, 'cup'); checkComp(s.league, 'league');
   if (!r.scorers.every((q) => ids.has(q.team) && num(q.no, q.goals, q.assists)) || !r.history.every((h) => ids.has(h.me)) || (r.best && !(ids.has(r.best.me) && ids.has(r.best.vs)))) fail('記録');
   if (s.mid) {
     const m = s.mid.kind === 'pk' ? thawPk(s.mid.data).m : thaw(s.mid.data);
     if (m.p?.length !== 22 || !m.teams.every((t) => ids.has(t.data.id)) || !num(m.clock, s.mid.venue, s.mid.fx)) fail('途中の試合');
     if (s.mid.kind === 'pk' && !(s.mid.base && thaw(s.mid.base).teams.every((t) => ids.has(t.data.id)))) fail('途中の試合');
-    if (s.mid.comp && !s[s.mid.comp]?.fx[s.mid.fx]) fail('途中の試合');
+    if (s.mid.comp && !compOf(s.mid.comp, s)?.fx[s.mid.fx]) fail('途中の試合');
   }
   return s;
 }
 export let save: Save = fresh();
-try { const t = localStorage.getItem(KEY); if (t) save = parse(t); } catch { /* 壊れていれば最初から */ }
+try { const t = localStorage.getItem(KEY); if (t) { save = parse(t); setCustom(save.edits, save.growth); } } catch { /* 壊れていれば最初から */ }
 
 /** 自動保存。入らなかったら false */
 export function commit(): boolean {
-  save.at = Date.now(); save.plans = allPlans();
+  save.at = Date.now(); save.plans = allPlans(); [save.edits, save.growth] = allCustom();
   try { localStorage.setItem(KEY, JSON.stringify(save)); return true; } catch { return false; }
 }
-function replace(s: Save) { save = s; setAllPlans(s.plans); commit(); }
+function replace(s: Save) { save = s; setCustom(s.edits, s.growth); setAllPlans(s.plans); commit(); }
 export function readSlot(i: number): Save | null { try { const t = localStorage.getItem(slotKey(i)); return t ? parse(t) : null; } catch { return null; } }
 export function writeSlot(i: number): boolean { commit(); try { localStorage.setItem(slotKey(i), JSON.stringify(save)); return true; } catch { return false; } }
 export function loadSlot(i: number) { const s = readSlot(i); if (s) replace(s); return !!s; }

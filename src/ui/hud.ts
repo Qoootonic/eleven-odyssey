@@ -2,7 +2,7 @@ import type { Input } from '../input/input.ts';
 import { keyName, padName } from '../input/input.ts';
 import { CURSOR_COLORS, type View } from '../render/view.ts';
 import { CHARGE_TIME } from '../sim/const.ts';
-import { HALF_END, type Match } from '../sim/match.ts';
+import { HALF_END, SUPERS, type Match } from '../sim/match.ts';
 import type { MatchEvent, RestartType } from '../sim/types.ts';
 import { flagImg } from '../data/flags.ts';
 import { settings } from '../settings.ts';
@@ -27,11 +27,12 @@ export class Hud {
   build(m: Match) {
     const c = (t: number) => (t === 1 && m.opts.useAway ? m.teams[1].data.away : m.teams[t].data.kit).shirt;
     this.colors = [c(0), c(1)];
-    this.root.innerHTML = `<div class="bug" data-e="bug"><div class="tm" style="--c:${c(0)}"><span>${flagImg(m.teams[0].data.id)}${esc(m.teams[0].data.code)}</span></div><div class="sc"><span data-e="s0"></span><i></i><span data-e="s1"></span></div>
-      <div class="tm r" style="--c:${c(1)}"><span>${esc(m.teams[1].data.code)}${flagImg(m.teams[1].data.id)}</span></div><div class="time"><span data-e="clock"></span><b data-e="added" hidden></b></div></div>
+    this.root.innerHTML = `<div class="bug" data-e="bug"><div class="tm" style="--c:${c(0)}"><span>${flagImg(m.teams[0].data.id)}${esc(m.teams[0].data.code)}</span><i class="sp" data-e="sp0"></i></div><div class="sc"><span data-e="s0"></span><i></i><span data-e="s1"></span></div>
+      <div class="tm r" style="--c:${c(1)}"><span>${esc(m.teams[1].data.code)}${flagImg(m.teams[1].data.id)}</span><i class="sp" data-e="sp1"></i></div><div class="time"><span data-e="clock"></span><b data-e="added" hidden></b></div></div>
       <div class="banner" data-e="banner"></div>
       ${[0, 1].map((t) => `<div class="tag" data-e="tag${t}" style="--k:${CURSOR_COLORS[t]}" hidden><span data-e="pw${t}" class="pw"><i data-e="pf${t}"></i></span><span data-e="nm${t}"></span><span class="arrow"></span></div>`).join('')}
-      <div class="me" data-e="me" hidden><span data-e="mename"></span><span class="st"><i data-e="mest"></i></span></div><div class="help keys" data-e="help"></div>`;
+      <div class="me" data-e="me" hidden><span data-e="mename"></span><span class="st"><i data-e="mest"></i></span></div><div class="help keys" data-e="help"></div><div class="replay" data-e="replay"></div>`;
+    this.root.classList.toggle('duo', m.teams[0].human && m.teams[1].human);
     this.el = {}; this.cache = {}; this.queue = []; this.timer = 0;
     this.root.append(this.radar.el);
     this.root.querySelectorAll<HTMLElement>('[data-e]').forEach((e) => { this.el[e.dataset.e!] = e; });
@@ -47,6 +48,7 @@ export class Hud {
     switch (e.type) {
       case 'wipe': this.wipe.classList.remove('go'); void this.wipe.offsetWidth; this.wipe.classList.add('go'); break;
       case 'goal': this.queue = []; this.timer = 0; this.say('GOAL!', `${e.name}${e.own ? '（オウンゴール）' : ''}　${tn(e.team)}`, 'goal', 3, [m.teams[e.team].data.id]); break;
+      case 'super': this.queue = []; this.timer = 0; this.say(SUPERS[e.move - 1], `${e.name}の必殺シュート`, `super s${e.move}`, 1.1); break;
       case 'offside': this.say('オフサイド', e.name); break;
       case 'foul': this.say('ファウル', e.name, '', 1); break;
       case 'card': this.say(e.color === 'yellow' ? 'イエローカード' : '退場', e.name, e.color, 1.5); break;
@@ -56,6 +58,11 @@ export class Hud {
     }
   }
 
+  /** リプレイ中は、ほかの表示を隠して見出しだけを出す */
+  replay(html: string) {
+    this.root.classList.toggle('rep', !!html);
+    if (this.el.replay && this.cache.replay !== html) { this.cache.replay = html; this.el.replay.innerHTML = html; }
+  }
   /** PK戦や練習のとき、得点板の代わりに出す表示 */
   panel(html: string) { if (this.cache.panel !== html && this.el.bug) { this.cache.panel = html; this.el.bug.className = 'mode'; this.el.bug.innerHTML = html; } }
 
@@ -73,6 +80,7 @@ export class Hud {
     for (const t of [0, 1]) this.text(`s${t}`, String(m.teams[t].stats.goals));
     const base = HALF_END[m.half], tot = Math.floor(m.clock), show = Math.min(tot, base * 60);
     this.text('clock', `${String(Math.floor(show / 60)).padStart(2, '0')}:${String(show % 60).padStart(2, '0')}`);
+    for (const t of [0, 1]) { const e = this.el[`sp${t}`], v = m.sp[t]; e.hidden = !m.opts.special; e.style.setProperty('--v', `${Math.round(v * 100)}%`); e.classList.toggle('full', v >= 1); }
     this.el.added.hidden = m.added < 0;
     if (m.added >= 0) this.text('added', `+${m.added}`);
 

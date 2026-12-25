@@ -1,4 +1,4 @@
-import { DT, HL, HW, ROLL } from './const.ts';
+import { DT, HL, HW } from './const.ts';
 import type { Match } from './match.ts';
 import type { Player, TeamId } from './types.ts';
 import { angDiff, clamp, hyp, lerp } from './util.ts';
@@ -26,7 +26,7 @@ export function anchor(m: Match, p: Player): { x: number; z: number } {
 
 /** パスコースの安全度 0〜1 */
 export function laneSafety(m: Match, team: TeamId, x0: number, z0: number, x1: number, z1: number, v0: number, lofted = false): number {
-  const D = hyp(x1 - x0, z1 - z0) || 1;
+  const D = hyp(x1 - x0, z1 - z0) || 1, R = m.ball.roll;
   let worst = 9;
   for (const q of m.p) {
     if (q.team === team || q.off) continue;
@@ -34,7 +34,7 @@ export function laneSafety(m: Match, team: TeamId, x0: number, z0: number, x1: n
       const u = i / 7;
       if (lofted && u > 0.12 && u < 0.85) continue;
       const s = D * u;
-      const t = lofted ? (0.85 + D * 0.026) * u : (v0 - Math.sqrt(Math.max(4, v0 * v0 - 2 * ROLL * s))) / ROLL;
+      const t = lofted ? (0.85 + D * 0.026) * u : (v0 - Math.sqrt(Math.max(4, v0 * v0 - 2 * R * s))) / R;
       const dist = hyp(x0 + (x1 - x0) * u - q.x - q.vx * 0.12, z0 + (z1 - z0) * u - q.z - q.vz * 0.12) - 0.95;
       const mg = dist / 7.6 + 0.1 - t;
       if (mg < worst) worst = mg;
@@ -196,6 +196,7 @@ function carrier(m: Match, p: Player) {
   if (!gk) {
     // シュート
     const g = xg(m, t, p.x, p.z);
+    if (g > 0.09 && m.sp[t] >= 1 && m.canSuper(p)) opt(0.55 + g * 2.75, () => m.startSuper(p, (m.rng.next() < 0.5 ? -1 : 1) * m.rng.range(0.6, 1)));
     if (g > 0.05) {
       let blk = 0;
       const gx = HL * d, D = hyp(gx - p.x, p.z);
@@ -240,25 +241,26 @@ function carrier(m: Match, p: Player) {
     const gain = value(m, t, q.x, q.z) - v0;
     const qgk = m.isGK(q);
     if (qgk && (D > 28 || bx > -8)) continue;
+    const want = q.id === m.solo[t] ? (m.callT[t] > 0 ? 0.6 : 0.05) : 0; // 操作する1人がパスを呼んでいる
     const own3 = bx < -18 ? 0.35 : 0, qs = m.slotOf(q);
     // 攻め方に合う受け手を少し優先する
     const like = (tc.style === 'side' && Math.abs(qs.w) > 0.7 && qs.d > 0.05) || (tc.style === 'center' && Math.abs(qs.w) < 0.5 && qs.d > 0.3) ? (tc.style === 'side' ? 0.045 : 0.07) : 0;
     if (D < 34) {
       const s = laneSafety(m, t, b.x, b.z, q.x + q.vx * 0.5, q.z + q.vz * 0.5, 13 + D * 0.32);
-      opt(-0.02 + s * (0.3 + gain * 1.7 + open * 0.2) - (1 - s) * (0.42 + own3) + pr * 0.1 - (qgk ? 0.22 : 0) - (D < 8 ? 0.06 : 0) + like + (quick ? gain * 0.5 : 0),
+      opt(-0.02 + s * (0.3 + gain * 1.7 + open * 0.2) - (1 - s) * (0.42 + own3) + pr * 0.1 - (qgk ? 0.22 : 0) - (D < 8 ? 0.06 : 0) + like + want + (quick ? gain * 0.5 : 0),
         () => m.startKick(p, { kind: 'pass', c: 0.4, dx: q.x - p.x, dz: q.z - p.z, t: 0.06, target: q.id }));
     }
     const cross = bx > 27 && Math.abs(p.z) > 11 && q.x * d > 34 && Math.abs(q.z) < 13;
     if ((D > 20 && !qgk) || cross) {
       const s = laneSafety(m, t, b.x, b.z, q.x + q.vx, q.z + q.vz, 0, true);
-      opt((cross ? 0.5 : -0.04) + s * (0.24 + gain * 0.85 + open * 0.24) - (1 - s) * (cross ? 0.16 : 0.34) + (gk ? 0.05 : 0) + like + (quick && !cross ? 0.08 : 0),
+      opt((cross ? 0.5 : -0.04) + s * (0.24 + gain * 0.85 + open * 0.24) - (1 - s) * (cross ? 0.16 : 0.34) + (gk ? 0.05 : 0) + like + want * 0.8 + (quick && !cross ? 0.08 : 0),
         () => m.startKick(p, { kind: 'long', c: 0.5, dx: q.x - p.x, dz: q.z - p.z, t: 0.1, target: q.id }));
     }
     // 裏へのスルーパス
     if (!qgk && !gk && q.x * d > bx - 3 && q.x * d > line - 9 && D < 32 && bx > -20) {
       const tx = clamp(q.x * d + 10, -HL, HL - 5) * d, room = m.nearest(o, tx, q.z)[1];
       const s = laneSafety(m, t, b.x, b.z, tx, q.z, 20);
-      const u = 0.05 + s * (0.36 + (value(m, t, tx, q.z) - v0) * 1.15) - (1 - s) * 0.34 + (q.run > 0 ? 0.2 : 0) + Math.min(1, room / 9) * 0.1 + like + (quick ? 0.12 : 0);
+      const u = 0.05 + s * (0.36 + (value(m, t, tx, q.z) - v0) * 1.15) - (1 - s) * 0.34 + (q.run > 0 ? 0.2 : 0) + Math.min(1, room / 9) * 0.1 + like + want * 0.7 + (quick ? 0.12 : 0);
       opt(u, () => m.startKick(p, { kind: 'through', c: 0.25, dx: q.x - p.x, dz: q.z - p.z, t: 0.07, target: q.id }));
     }
   }
@@ -270,7 +272,7 @@ function carrier(m: Match, p: Player) {
 /** セットプレーのキッカー */
 export function aiRestart(m: Match) {
   const r = m.restart!, t = r.team, k = m.p[r.taker], d = m.dir[t];
-  const human = m.teams[t].human;
+  const human = m.teams[t].human && (m.solo[t] < 0 || m.solo[t] === r.taker);
   const wait = human ? 15 : r.type === 'penalty' ? 1.7 : r.type === 'throwin' ? 0.7 : r.type === 'kickoff' ? 0.8 : 1.15;
   if (m.phaseT < wait || k.st !== 'run' || (human && m.ctrl[t].charge)) return;
   const o = (1 - t) as TeamId;
@@ -304,7 +306,7 @@ export function aiSubs(m: Match, t: TeamId) {
   const ts = m.teams[t], min = m.clock / 60;
   if (min < 58 || ts.subs >= 5 || ts.pending.length) return;
   const limit = min < 70 ? 2 : min < 80 ? 4 : 5;
-  const l = m.mates(t).filter((p) => !m.isGK(p) && !p.used).sort((a, b) => a.stamina - b.stamina);
+  const l = m.mates(t).filter((p) => !m.isGK(p) && !p.used && p.id !== m.solo[t]).sort((a, b) => a.stamina - b.stamina);
   for (const p of l) {
     if (ts.subs + ts.pending.length >= limit) break;
     if (p.stamina > 0.72 && p.yellow === 0) continue;

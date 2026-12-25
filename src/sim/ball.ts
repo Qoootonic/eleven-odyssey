@@ -4,10 +4,10 @@ import { clamp, hyp } from './util.ts';
 
 export const newBall = (): Ball => ({
   x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ax: 0, az: 0, ox: 0, oy: 0, oz: 0,
-  owner: -1, held: false, kickId: 1, lastTouch: -1, lastTeam: 0, shotBy: -1, head: -1, headT: 0,
+  owner: -1, held: false, kickId: 1, lastTouch: -1, lastTeam: 0, shotBy: -1, head: -1, headT: 0, roll: ROLL, sup: 0,
 });
 
-type Kin = Pick<Ball, 'x' | 'y' | 'z' | 'vx' | 'vy' | 'vz' | 'ax' | 'az'>;
+type Kin = Pick<Ball, 'x' | 'y' | 'z' | 'vx' | 'vy' | 'vz' | 'ax' | 'az' | 'roll'>;
 
 export function integrate(b: Kin, dt: number) {
   if (b.y > 0 || b.vy > 0) {
@@ -21,7 +21,7 @@ export function integrate(b: Kin, dt: number) {
   } else {
     const v = hyp(b.vx, b.vz);
     if (v > 0) {
-      const k = Math.max(0, v - ROLL * dt) / v;
+      const k = Math.max(0, v - b.roll * dt) / v;
       b.vx *= k; b.vz *= k;
     }
   }
@@ -66,7 +66,7 @@ export const PATH_DT = 0.1;
 export interface PathPt { x: number; y: number; z: number }
 /** フリーのボールのこの先の軌道 */
 export function predict(b: Ball, secs = 3.6): PathPt[] {
-  const c: Kin = { x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, ax: b.ax, az: b.az };
+  const c: Kin = { x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, ax: b.ax, az: b.az, roll: b.roll };
   const out: PathPt[] = [{ x: c.x, y: c.y, z: c.z }];
   for (let t = 0; t < secs; t += PATH_DT) {
     integrate(c, PATH_DT / 3); integrate(c, PATH_DT / 3); integrate(c, PATH_DT / 3);

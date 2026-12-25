@@ -1,4 +1,4 @@
-import type { Match } from '../sim/match.ts';
+import { SUPERS, type Match } from '../sim/match.ts';
 import type { MatchEvent } from '../sim/types.ts';
 import { settings } from '../settings.ts';
 
@@ -35,6 +35,7 @@ export function line(e: MatchEvent, m: Match): [string, number] | null {
       const tail = a === b ? '同点に追いつきました！' : a === b + 1 ? (b ? '勝ち越しです！' : '先制点です！') : a > b ? 'リードを広げました！' : '一点を返しました！';
       return [`ゴール！${e.own ? 'オウンゴール。' : ''}${n(e.team)}、${m.noClock ? '決めました！' : tail}`, 9];
     }
+    case 'super': return [`必殺、${SUPERS[e.move - 1]}！`, 7];
     case 'post': return [any('ポスト！惜しい！', '枠に嫌われた！'), 6];
     case 'save': return [any('キーパー、止めた！', 'ナイスセーブ！', 'キーパー、防ぎました！'), 6];
     case 'kick': return e.power >= 0.95 && !m.noClock ? [any('シュート！', '打ってきた！', 'ねらった！'), 4] : null;

@@ -68,6 +68,8 @@ export interface Kick {
   t: number;
   target?: number;
   aimZ?: number;
+  /** 必殺シュートの種類（1〜4） */
+  sup?: number;
 }
 
 /** run=自由に動ける。それ以外は動作中 */
@@ -119,7 +121,14 @@ export interface Ball {
   /** 頭で弾ませながら運んでいる選手（いなければ -1）と、始めてからの秒数 */
   head: number;
   headT: number;
+  /** 転がりの減速。天候で変わる */
+  roll: number;
+  /** 必殺シュートの種類。普通の球は 0 */
+  sup: number;
 }
+export type Weather = 'sunny' | 'cloudy' | 'rain' | 'snow';
+/** 1試合の個人成績 */
+export interface PStat { g: number; a: number; pass: number; steal: number; shot: number; save: number; foul: number; card: number }
 
 export type RestartType = 'kickoff' | 'throwin' | 'goalkick' | 'corner' | 'freekick' | 'penalty';
 export interface Restart {
@@ -135,7 +144,7 @@ export interface Stats {
   goals: number; shots: number; onTarget: number; passes: number; passOk: number;
   fouls: number; corners: number; offsides: number; yellow: number; red: number; saves: number; poss: number;
 }
-export interface GoalRec { team: TeamId; no: number; name: string; min: string; own: boolean; assist?: { no: number; name: string } }
+export interface GoalRec { team: TeamId; no: number; name: string; min: string; own: boolean; assist?: { no: number; name: string }; /** 必殺シュートの種類 */ sup?: number }
 
 export type MatchEvent =
   | { type: 'wipe' }
@@ -143,6 +152,7 @@ export type MatchEvent =
   | { type: 'kick'; power: number }
   | { type: 'goal'; team: TeamId; name: string; own: boolean }
   | { type: 'post' }
+  | { type: 'super'; team: TeamId; name: string; move: number }
   | { type: 'save'; name: string }
   | { type: 'restart'; kind: RestartType; team: TeamId }
   | { type: 'foul'; team: TeamId; name: string }

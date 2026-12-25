@@ -1,5 +1,5 @@
 /** 効果音と歓声。録音は使わず、すべて計算で作る */
-export type Sfx = 'kick' | 'shot' | 'whistle' | 'whistleLong' | 'whistleEnd' | 'post' | 'net' | 'save' | 'tick' | 'ok' | 'cheer' | 'groan' | 'crowd';
+export type Sfx = 'kick' | 'shot' | 'whistle' | 'whistleLong' | 'whistleEnd' | 'post' | 'net' | 'save' | 'tick' | 'ok' | 'cheer' | 'groan' | 'crowd' | 'super';
 const TAU = Math.PI * 2;
 
 export function synth(name: Sfx, rate: number): Float32Array<ArrayBuffer>[] {
@@ -31,6 +31,7 @@ export function synth(name: Sfx, rate: number): Float32Array<ArrayBuffer>[] {
     case 'save': { const b = band(430, 1); return [make(0.2, (t) => b(rnd()) * Math.exp(-t * 32) * 2.4 + Math.sin(TAU * 120 * t) * Math.exp(-t * 32) * 0.5)]; }
     case 'tick': return [make(0.035, (t) => Math.sin(TAU * 1250 * t) * Math.exp(-t * 130) * 0.5)];
     case 'ok': return [make(0.14, (t) => (Math.sin(TAU * 784 * t) * Math.exp(-t * 30) + (t > 0.045 ? Math.sin(TAU * 1175 * t) * Math.exp(-(t - 0.045) * 30) : 0)) * 0.4)];
+    case 'super': return [make(0.95, (t) => { const u = Math.min(1, t / 0.45); return (Math.sin(TAU * (120 * t + 420 * t * t)) * 0.35 + Math.sin(TAU * (241 * t + 845 * t * t)) * 0.2) * u * (t < 0.45 ? 1 : Math.exp(-(t - 0.45) * 7)) + (t > 0.42 ? rnd() * Math.exp(-(t - 0.42) * 14) * 0.6 + Math.sin(TAU * 55 * t) * Math.exp(-(t - 0.42) * 8) * 0.6 : 0); })];
     default: { // 大勢の声：母音の響きを持つざわめきを、ゆっくり揺らして重ねる
       const sec = name === 'crowd' ? 8 : name === 'cheer' ? 5 : 2.4, n = Math.round(sec * rate), fade = Math.round(0.8 * rate);
       return [0, 1].map(() => {

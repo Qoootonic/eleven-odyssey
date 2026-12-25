@@ -28,10 +28,12 @@ export interface Comp {
 export type Goal = { team: string; no: number; name: string; own?: boolean; assist?: { no: number; name: string } };
 
 // ───────── 強さと自動の試合結果 ─────────
-const power = new Map<string, number>();
+let power = new WeakMap<TeamData, number>();
+/** 能力値を編集したら、覚えている強さを捨てる */
+export const forgetStrength = () => { power = new WeakMap(); };
 export function strength(t: TeamData): number {
-  let v = power.get(t.id);
-  if (v === undefined) { v = t.lineup.reduce((s, n) => s + overall(t.players.find((p) => p.no === n)!), 0) / 11; power.set(t.id, v); }
+  let v = power.get(t);
+  if (v === undefined) { v = t.lineup.reduce((s, n) => s + overall(t.players.find((p) => p.no === n)!), 0) / 11; power.set(t, v); }
   return v;
 }
 const poisson = (r: Rng, m: number) => { let k = 0, p = r.next(); const l = Math.exp(-m); while (p > l) { k++; p *= r.next(); } return k; };
@@ -155,9 +157,10 @@ export function record(c: Comp, f: Fixture, r: Result, goals: Goal[]) {
   for (const g of goals) { if (g.own) continue; at(g.team, g.no, g.name).goals++; if (g.assist) at(g.team, g.assist.no, g.assist.name).assists++; }
 }
 export const ranking = (c: Comp) => [...c.scorers].sort((a, b) => b.goals - a.goals || b.assists - a.assists || a.name.localeCompare(b.name, 'ja'));
-export function playAuto(c: Comp, f: Fixture) {
-  const x = autoResult(new Rng(Math.imul(c.seed + f.id * 7919, 2654435761)), teamOf(f.h), teamOf(f.a), isKo(c, f));
+export function playAuto(c: Comp, f: Fixture, team: (id: string) => TeamData = teamOf) {
+  const x = autoResult(new Rng(Math.imul(c.seed + f.id * 7919, 2654435761)), team(f.h), team(f.a), isKo(c, f));
   record(c, f, x.r, x.goals);
+  return x;
 }
 /** この回の残り試合を自動で決め、次の回へ進む。自分の試合が残っていれば何もしない */
 export function advance(c: Comp) {

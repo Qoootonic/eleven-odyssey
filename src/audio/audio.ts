@@ -205,6 +205,7 @@ export class Sound {
       case 'kick': if (e.power >= 0.95) this.play('shot', 0.9); else if (e.power > 0) this.play('kick', 0.3 + e.power * 0.5); break;
       case 'whistle': this.play(e.kind === 'full' ? 'whistleEnd' : e.kind === 'half' || e.kind === 'start' ? 'whistleLong' : 'whistle', e.kind === 'out' ? 0.22 : 0.4, 0.3); break;
       case 'goal': this.play('net', 0.7); this.play('cheer', 1, 1); break;
+      case 'super': this.play('super', 0.9); this.play('cheer', 0.45, 1); break;
       case 'post': this.play('post', 0.6, 0.2); this.play('groan', 0.8, 1); break;
       case 'save': this.play('save', 0.8, 0.2); this.play('groan', 0.6, 1); break;
     }

@@ -97,7 +97,7 @@ export function clubScreen(c: Club, d: ClubDeps, tab = st.tab, note = '', first?
     const per = Math.round((wages(c) + staffWages(c) + keepCost(c)) / 14);
     return `<div class="list body"><div class="cl-two"><div>
       <div class="recs">${line('シーズン', `${c.season}年目`)}${line('リーグ', c.world ? '世界クラブ大会' : `${DIVS[divOf(c)]} ${started(c) ? `${rank}位` : '開幕前'}`)}${line('チームの強さ', String(Math.round(strength(teamOf(me)))))}${line('ファン', `${c.fans.toLocaleString('ja-JP')}人`)}${line('1試合ごとの支出', yen(per))}</div>
-      </div><div>${todo.length ? `<h3>気にかけること</h3><ul class="cl-list">${todo.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}
+      </div><div>${c.paper.length ? `<div class="paper"><h3>ニュース</h3>${c.paper.map((t, i) => { const [k, s] = t.split('｜'); return `<p class="${i ? '' : 'top'}"><i>${esc(k)}</i><span>${esc(s ?? '')}</span></p>`; }).join('')}</div>` : ''}${todo.length ? `<h3>気にかけること</h3><ul class="cl-list">${todo.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}
       ${c.news.length ? `<h3>前の試合の後</h3><ul class="cl-list">${c.news.map((t) => `<li>${t}</li>`).join('')}</ul>` : `<p class="note">${c.world ? '世界の強いクラブとの戦いです。大会の賞金は、勝つたびに入ります。' : started(c) ? '' : '開幕の前に、「お金」でスポンサーを決め、「移籍」で選手を補強しましょう。'}</p>`}
       ${c.log.length ? `<h3>これまで</h3>${c.titles || c.worlds ? `<p class="note">リーグ優勝 ${c.titles}回　世界一 ${c.worlds}回</p>` : ''}${c.log.slice(0, 12).map((l) => `<div class="log">${esc(l)}</div>`).join('')}` : ''}</div></div>
       <div class="row">${(h.stop = () => d.ask('このクラブの経営をやめますか？', `${esc(c.name)}の記録は消えます。残したいときは、先に「記録とセーブ」の保存枠へ保存してください。`, 'やめて作り直す', d.quit, () => show())) && btn('stop', '経営をやめる')}</div></div>`;
@@ -147,7 +147,7 @@ export function clubScreen(c: Club, d: ClubDeps, tab = st.tab, note = '', first?
         return btn(`h-${r}${i}`, `${esc(q.name)}<small>腕前${q.lv}　${yen(q.wage)}</small>`, '', c.cash < signFee(q));
       }).join('')}</span></div>`;
     };
-    return `<div class="list body"><p class="note">右のボタンが、いま迎えられる人です。シーズンの始めと半ばに入れ替わります。</p>${ROLE_IDS.map(man).join('')}</div>`;
+    return `<div class="list body"><p class="note">右のボタンが、いま迎えられる人です。シーズンの始めと半ばに入れ替わります。腕前は5まであり、3部では3、2部では4までの人が来ます。</p>${ROLE_IDS.map(man).join('')}</div>`;
   }
   function money() {
     const deal = (s: Club['offers'][0]) => [`1シーズン ${yen(s.fix)}`, s.win && `1勝ごとに ${yen(s.win)}`, s.bonus && `${s.goal}位以内で ${yen(s.bonus)}`].filter(Boolean).join('<br>');

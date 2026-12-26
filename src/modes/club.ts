@@ -6,6 +6,7 @@ import { fitness, FORMATIONS } from '../sim/formations.ts';
 import type { PlayerData, Pos, TeamData } from '../sim/types.ts';
 import { clamp, Rng } from '../sim/util.ts';
 import { allPlans, overall, setPlan, type Plan } from '../team.ts';
+import { roundNews, seasonNews } from './clubnews.ts';
 import { newCup, newLeague, place, strength, table, toMyMatch, type Comp, type Fixture } from './cup.ts';
 
 // ───────── 形 ─────────
@@ -55,6 +56,8 @@ export interface Club {
   ticket: boolean;
   /** 直前の試合の後に起きたこと */
   news: string[];
+  /** 新聞のようなニュース。「種類｜本文」 */
+  paper: string[];
   log: string[]; titles: number; worlds: number;
 }
 
@@ -197,7 +200,7 @@ export function newClub(o: { at: number; own?: { name: string; code: string; shi
     at: p.at, name: b[0], code: b[1], shirt: b[2], shorts: b[3], num: b[4], ...o.own, season: 1, half: o.half, skill: o.skill, rs: seed >>> 0, seed, cash: p.cash, fans: p.fans, men: [], lv: [...LV0],
     divs: [0, 1, 2].map((d) => Array.from({ length: 8 }, (_, i) => kid(d * 8 + i))), fac: { stadium: p.stadium, train: 1, youth: 1, medical: 1, shop: 1 }, build: null,
     staff: { coach: null, scout: null, doctor: null, sales: null }, cands: { coach: [], scout: [], doctor: [], sales: [] }, sponsor: null, offers: [], market: [], bid: {}, drill: 'all', focus: [],
-    now: zero(), last: null, world: false, comp: null as unknown as Comp, ticket: false, news: [], log: [], titles: 0, worlds: 0,
+    now: zero(), last: null, world: false, comp: null as unknown as Comp, ticket: false, news: [], paper: [], log: [], titles: 0, worlds: 0,
   };
   const r = rnd(c), used = new Set<string>();
   SQUAD.forEach(([no, pos], i) => { const m = newMan(r, pos, p.lv + r.range(-3, 3) - (i % 3 === 2 ? 3 : 0), Math.round(young ? r.range(18, 24) : r.range(19, 33)), used); m.no = no; if (young) m.pot = Math.min(94, m.pot + 3); c.men.push(m); });
@@ -355,6 +358,7 @@ export function afterRound(c: Club, f: Fixture, onPitch: number[], home = f.h ==
   if (c.cash < 0) news.push('<b>お金が足りません。シーズンの終わりまでに黒字にしないと、選手を手放すことになります</b>');
   c.news = news;
   syncClub(c);
+  c.paper = roundNews(c, f);
 }
 /** 得点とアシストを選手の成績に足す */
 export function addGoals(c: Club, goals: { team: string; no: number; own?: boolean; assist?: { no: number } }[]) {
@@ -371,7 +375,7 @@ export function worldPool(c: Club): TeamData[] {
 }
 /** 大会が終わった後へ進む。1部の2位以内なら世界クラブ大会、その後は次のシーズン */
 export function nextTerm(c: Club): Report {
-  const lines: string[] = [], me = myId(c), p = place(c.comp), div = divOf(c), r = rnd(c);
+  const was = c.divs.map((d) => [...d]), lines: string[] = [], me = myId(c), p = place(c.comp), div = divOf(c), r = rnd(c);
   if (!c.world) {
     const rank = table(c.comp, 0).findIndex((q) => q.id === me) + 1, prize = Math.round(PRIZE[div] * [1, 0.7, 0.5, 0.4, 0.32, 0.26, 0.22, 0.18][rank - 1]);
     pay(c, 'prize', prize); lines.push(`${DIVS[div]}${rank}位の賞金 ${yen(prize)}`);
@@ -379,7 +383,7 @@ export function nextTerm(c: Club): Report {
     if (c.sponsor?.bonus && rank <= c.sponsor.goal) { pay(c, 'sponsor', c.sponsor.bonus); lines.push(`${c.sponsor.name}から目標達成のボーナス ${yen(c.sponsor.bonus)}`); }
     c.log.unshift(`${c.season}年目　${DIVS[div]}　${p}`);
     if (div === 0 && rank <= 2) {
-      c.world = true; c.offers = []; c.news = []; lines.push('<b>世界クラブ大会への出場が決まりました！</b>');
+      c.world = true; c.offers = []; c.news = []; c.paper = ['世界大会｜世界の強豪48クラブが集結。いよいよ開幕']; lines.push('<b>世界クラブ大会への出場が決まりました！</b>');
       for (const m of c.men) { m.cond = Math.max(m.cond, 88); m.out = Math.max(0, m.out - 3); }
       syncClub(c);
       // 入れ替えは、世界大会の後にまとめて行う
@@ -393,6 +397,7 @@ export function nextTerm(c: Club): Report {
     if (c.comp.champion === me) { c.worlds++; c.fans = Math.round(c.fans * 1.3); lines.push('<b>世界一のクラブになりました！</b>'); }
   }
   newSeason(c, lines);
+  c.paper = seasonNews(c, was);
   return { title: `${c.season}年目のシーズンが始まります`, lines, next: 'season' };
 }
 /** ほかの部の結果を出し、上下2クラブずつを入れ替える */

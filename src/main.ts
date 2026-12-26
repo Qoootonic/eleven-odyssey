@@ -31,7 +31,7 @@ import { ballSvg, emblem } from './ui/emblem.ts';
 import { layoutStage, stage } from './ui/stage.ts';
 import { flagImg } from './data/flags.ts';
 import { emptyPad } from './sim/types.ts';
-import type { Pad, TeamData, Tactics, TeamId, Weather } from './sim/types.ts';
+import type { MatchEvent, Pad, TeamData, Tactics, TeamId, Weather } from './sim/types.ts';
 import { Rng } from './sim/util.ts';
 import { FORMATIONS } from './sim/formations.ts';
 import { sound } from './audio/audio.ts';
@@ -683,6 +683,45 @@ function making() {
   while (maker && !maker.done && performance.now() < end) maker.work(20);
   if (maker?.done) { const f = made; f(); }
 }
+/** 監督の試合を、終わりまで早送りしている間の記録 */
+let rush: { ev: { at: number; e: MatchEvent }[]; clips: Clip[]; near: { left: number; title: string; note: string } | null; cut: boolean } | null = null;
+function startRush() {
+  ui.show('<section class="screen over"><h2>試合を進めています…</h2><p class="notes" id="rush"></p></section>', {}, null);
+  paused = false; chance = null; acc = 0;
+  rush = { ev: [], clips: [], near: null, cut: match.phase === 'goal' };
+}
+/** 描画せずに試合を進める。計算はふつうの試合と同じ */
+function rushing(ms: number) {
+  const end = performance.now() + ms, r = rush!, m = match;
+  const keepClip = (ago: number, goal: boolean, title: string, note: string, pre: string) => {
+    const c = rec.cut(m, ago, goal, title, note), off = m.tick / 2 - c.f.length;
+    c.pre = { title: pre, note: note.split('　')[0] };
+    c.ev = r.ev.map((q) => ({ at: q.at / 2 - off, e: q.e })).filter((q) => q.at >= 0);
+    r.clips.push(c);
+  };
+  const score = (d = [0, 0]) => `${m.teams[0].data.code} ${m.teams[0].stats.goals - d[0]} - ${m.teams[1].stats.goals - d[1]} ${m.teams[1].data.code}`, at = () => `${Math.floor(m.clock / 60) + 1}分`;
+  while (performance.now() < end) {
+    if (m.phase === 'halftime') m.nextHalf();
+    if (m.phase === 'fulltime') {
+      const l = r.clips.filter((c) => rec.clips.includes(c));
+      rush = null; m.events.length = 0;
+      if (l.length) { ui.clear(); wipe(() => play(l, fulltime, 4)); } else fulltime();
+      return;
+    }
+    m.step([null, null]); rec.push(m);
+    for (const e of m.events) {
+      r.ev.push({ at: m.tick, e });
+      if (e.type === 'post') r.near = { left: 1.2, title: '惜しい！', note: `${at()}　ゴールの枠に当たったシュート` };
+      if (e.type === 'super') r.near = { left: 2.6, title: SUPERS[e.move - 1], note: `${at()}　${e.name}` };
+      if (e.type === 'goal') { r.near = null; r.cut = false; goalNote = { title: score(), note: `${at()}　${e.name}${e.own ? '（オウンゴール）' : ''}` }; }
+    }
+    m.events.length = 0;
+    while (r.ev.length && r.ev[0].at < m.tick - 600) r.ev.shift();
+    if (r.near && (r.near.left -= DT) <= 0) { keepClip(1.3, false, r.near.title, r.near.note, score()); r.near = null; }
+    if (m.phase === 'goal' && !r.cut && m.phaseT >= 2.2) { r.cut = true; const t = m.goals[m.goals.length - 1].team; keepClip(m.phaseT, true, goalNote.title, goalNote.note, score([+(t === 0), +(t === 1)])); }
+  }
+  const el = document.getElementById('rush'); if (el) el.textContent = `${at()}　${score()}`;
+}
 let queue: Clip[] = [], after: () => void = () => {}, cue: { t: number; f: () => void } | null = null, camNo = 0;
 /** 必殺シュートの後、得点にならなければ「惜しい場面」として残す */
 let chance: { t: number; title: string; note: string } | null = null;
@@ -706,7 +745,7 @@ function skipShow(all = false) {
   if (all) queue = [];
   wipe(() => { if (queue.length) play(queue, after); else { const f = after; stopShow(); f(); } });
 }
-function stopShow() { maker = null; view.show = null; queue = []; cue = null; chance = null; slow = 0; hold = true; hud.replay(''); }
+function stopShow() { maker = null; rush = null; view.show = null; queue = []; cue = null; chance = null; slow = 0; hold = true; hud.replay(''); }
 const lights = () => (rec.clips.length ? '<button class="btn" data-nav="lights"><span>ハイライト</span></button>' : '');
 function highlights(back: () => void) { ui.clear(); wipe(() => play([...rec.clips], back, 4)); }
 document.getElementById('app')!.addEventListener('pointerdown', (e) => { if (view.show && !ui.open) { e.preventDefault(); skipShow(!!(e.target as Element).closest?.('.rep-end')); } }, true);
@@ -811,12 +850,13 @@ function coachBar() {
   coachEl.hidden = !on;
   if (!on) { speed = 1; return; }
   const k = (a: Action) => (input.device === 'touch' ? '' : `<kbd>${esc(input.device === 'pad' ? padName(input.bind.pad[a]) : keyName(input.bind.key[a]))}</kbd>`), m = match.teams[0].tactics.mind;
-  coachEl.innerHTML = `<div class="row"><button class="btn primary" data-c="subs"><span>${k('pass')}作戦と交代</span></button><button class="btn" data-c="speed"><span>${k('dash')}速さ ×${speed}</span></button></div>
+  coachEl.innerHTML = `<div class="row"><button class="btn primary" data-c="subs"><span>${k('pass')}作戦と交代</span></button><button class="btn" data-c="speed"><span>${k('dash')}速さ ×${speed}</span></button><button class="btn" data-c="skip"><span>結果まで飛ばす</span></button></div>
     <div class="row">${([[-1, '守る'], [0, 'ふつう'], [1, '攻める']] as const).map(([v, n]) => `<button class="btn ${m === v ? 'on' : ''}" data-c="${v}"><span>${n}</span></button>`).join('')}<button class="btn" data-c="pause" aria-label="一時停止"><span class="pz"><i></i><i></i></span></button></div>`;
 }
 function coachDo(c: string) {
   if (c === 'subs') { if (match.phase === 'halftime' || match.phase === 'fulltime') return; paused = true; subs(() => { resume(); coachBar(); }); }
   else if (c === 'pause') pause();
+  else if (c === 'skip') { if (match.phase === 'halftime' || match.phase === 'fulltime' || view.show || cue) return; paused = true; ask('結果まで飛ばしますか？', '残りの試合を今の作戦のまま早送りし、得点と惜しい場面だけを見せます。', '飛ばす', startRush, resume); return; }
   else if (c === 'speed') speed = speed >= 4 ? 1 : speed * 2;
   else match.teams[0].tactics.mind = +c as -1 | 0 | 1;
   coachBar();
@@ -914,6 +954,7 @@ function tick(now: number) {
   input.poll(dt);
   if (ui.open) hold = true;
   if (maker) making();
+  if (rush) rushing(Math.min(80, Math.max(14, dt * 700)));
   if (cue && (cue.t -= dt) <= 0) { const f = cue.f; cue = null; f(); }
   const run = !net && !paused && (!live || !ui.open) && !view.show;
   if (net) netFrame(dt, now);

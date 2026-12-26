@@ -370,3 +370,5 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 .cl-money td:first-child, .cl-money th:first-child { text-align: left !important; width: auto !important; box-shadow: none !important; } .cl-money td:nth-child(2) { text-align: right !important; width: auto !important; }
 .tbl tr.out td:first-child { box-shadow: inset 4px 0 #f0705c; }
 @container (max-height: 480px) { .club .tabs .btn { padding-inline: 10px; } .cash { font-size: 15px; } }
+.paper { background: #f3efe4; color: #1a1f2e; padding: 8px 12px 9px; margin-bottom: 10px; } .paper h3 { margin: 0 0 4px; font-size: 12px; letter-spacing: .2em; color: #6a5a3a; border-bottom: 2px solid #1a1f2e; text-shadow: none; } .paper p { display: flex; gap: 8px; margin: 0; padding: 3px 0; font-size: 13px; line-height: 1.45; border-top: 1px solid rgb(0 0 0 / .12); }
+.paper p.top { font-size: 16.5px; font-weight: 800; border: 0; } .paper i { flex: none; align-self: flex-start; margin-top: 2px; font-style: normal; font-size: 11px; font-weight: 700; line-height: 1.5; padding: 0 5px; background: #24407c; color: #fff; }

@@ -29,6 +29,7 @@ import { pickKits, swapKit } from './ui/clash.ts';
 import { Online, type NetStart } from './ui/online.ts';
 import { ballSvg, emblem } from './ui/emblem.ts';
 import { layoutStage, stage } from './ui/stage.ts';
+import { leagueImg } from './data/crests.ts';
 import { flagImg } from './data/flags.ts';
 import { emptyPad } from './sim/types.ts';
 import type { MatchEvent, Pad, TeamData, Tactics, TeamId, Weather } from './sim/types.ts';
@@ -155,7 +156,7 @@ function pickTeam(head: string, now: string, l: TeamData[], ok: (t: TeamData) =>
   for (const t of show) h[t.id] = () => ok(t);
   for (const s of sh) h[`s-${s.id}`] = () => { if (s !== cur) pickTeam(head, now, l, ok, back, s.id, `s-${s.id}`); };
   const many = sh.length > 1, grid = `<div class="list nats">${show.map((t) => natBtn(t, t.id, t.id === now ? 'on' : '')).join('')}</div>`;
-  ui.show(`<section class="screen over"><div class="head"><h2>${head}</h2><span class="grow">数字はチームの強さ</span><button class="btn" data-nav="back"><span>もどる</span></button></div>${many ? `<div class="shelf"><div class="list">${sh.map((s) => `<button class="btn ${s === cur ? 'sel' : ''}" data-nav="s-${s.id}"><span>${s.name.replace(/（(.+)）/, "<small>$1</small>")}</span></button>`).join('')}</div>${grid}</div>` : grid}</section>`, h, back, first);
+  ui.show(`<section class="screen over"><div class="head"><h2>${head}</h2><span class="grow">数字はチームの強さ</span><button class="btn" data-nav="back"><span>もどる</span></button></div>${many ? `<div class="shelf"><div class="list">${sh.map((s) => `<button class="btn ${s === cur ? 'sel' : ''}" data-nav="s-${s.id}">${leagueImg(s.id)}<span>${s.name.replace(/（(.+)）/, "<small>$1</small>")}</span></button>`).join('')}</div>${grid}</div>` : grid}</section>`, h, back, first);
   if (many && first !== now) document.querySelector('.shelf .nats')!.scrollTop = 0;
 }
 const avg = (t: TeamData, k: 'spd' | 'sht' | 'pas' | 'def' | 'sta') => {
@@ -540,7 +541,7 @@ function leagueSetup() {
   ui.show(`<section class="screen over comp cset"><div class="head"><h2>リーグ戦の準備</h2><span class="grow"></span><button class="btn" data-nav="back"><span>もどる</span></button><button class="btn primary" data-nav="go" ${n < 4 ? 'disabled' : ''}><span>リーグ戦を始める</span></button></div><div class="list body conf fields">${rows}
     ${choice(h, 'legs', '対戦の回数', String(plan.legs), [['1', '1回戦総当たり'], ['2', '2回戦総当たり']], (v) => { plan.legs = +v as 1 | 2; leagueSetup(); })}
     <div class="row"><span class="lab">参加${src === SHELVES[0] ? '国' : 'チーム'}</span>${ks.map((k) => `<button class="btn ${n === k ? 'on' : ''}" data-nav="n${k}"><span>${k === src.teams.length ? `全${k}` : k}</span></button>`).join('')}<button class="btn" data-nav="pick"><span>自分で選ぶ</span></button></div>
-    <p>${n < 4 ? `4〜${max}${u}を選んでください。` : `${src === SHELVES[0] ? '' : `${src.name}　`}${n}${u}、全${(n % 2 ? n : n - 1) * plan.legs}節：${plan.ids.map((i) => esc(teamOf(i).name)).join('、')}`}</p></div></section>`, h, title, document.querySelector('.cset') ? undefined : n < 4 ? 'n8' : 'go');
+    <p>${n < 4 ? `4〜${max}${u}を選んでください。` : `${src === SHELVES[0] ? '' : `${leagueImg(src.id)}${src.name}　`}${n}${u}、全${(n % 2 ? n : n - 1) * plan.legs}節：${plan.ids.map((i) => esc(teamOf(i).name)).join('、')}`}</p></div></section>`, h, title, document.querySelector('.cset') ? undefined : n < 4 ? 'n8' : 'go');
 }
 function leaguePick() {
   const h: Record<string, () => void> = { back: leagueSetup }, n = plan.ids.length, src = shelfOf(plan.me), l = src.teams, max = Math.min(20, l.length);

@@ -1,5 +1,7 @@
 import { CLUBS } from './clubs.ts';
+import { crestOf, crestUrl, hasCrest, setCrest } from './crests.ts';
 import { LEAGUES } from './leagues.ts';
+import type { Kit } from '../sim/types.ts';
 /** 国旗（4:3）。flag-icons（MIT）をもとに、細かい絵の旗は画像にして軽くしたもの */
 const FILES = import.meta.glob<string>('./flags/*', { eager: true, query: '?url', import: 'default' });
 const URLS = Object.fromEntries(Object.entries(FILES).map(([p, u]) => [p.replace(/^.*\/|\.\w+$/g, ''), u]));
@@ -18,9 +20,12 @@ for (const { id, kit: k } of LEAGUES.flatMap((l) => l.teams)) {
   FLAGS[id] = `<rect width="90" height="60" fill="${k.shirt}"/>${{ stripe: r('M18 0H36V60H18ZM54 0H72V60H54Z'), hoop: r('M0 15H90V30H0ZM0 45H90V60H0Z'), check: r('M0 0H30V30H0ZM60 0H90V30H60ZM30 30H60V60H30Z'), half: r('M45 0H90V60H45Z'), sleeve: r('M0 0H18V60H0ZM72 0H90V60H72Z'), sash: r('M0 0H26L90 60H64Z'), none: r('M0 42H90V60H0Z') }[k.pat ?? 'none']}`;
 }
 /** 経営モードのクラブの旗。服の色から作る */
-export function setFlag(id: string, k: { shirt: string; shorts: string; num: string }, n: number) {
+export function setFlag(id: string, k: Kit, code: string, n: number) {
+  setCrest(id, k, code, n);
   FLAGS[id] = `<rect width="90" height="60" fill="${k.shirt}"/>${['<path d="M0 0H90L0 60Z" fill="C"/>', '<path d="M0 22H90V38H0Z" fill="C"/>', '<path d="M45 6L78 30L45 54L12 30Z" fill="C"/>', '<path d="M0 0H22V60H0ZM68 0H90V60H68Z" fill="C"/>', '<circle cx="30" cy="30" r="15" fill="C"/>', '<path d="M0 0L45 30L0 60Z" fill="C"/>'][n % 6].replace('C', k.shorts === k.shirt ? k.num : k.shorts)}`;
 }
-export const flagUrl = (id: string) => URLS[id] ?? `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="360" height="270" viewBox="0 0 90 60" preserveAspectRatio="none">${FLAGS[id] ?? '<rect width="90" height="60" fill="#8892a6"/>'}</svg>`)}`;
-/** 名前の横に置く旗。名前が必ず並ぶので、読み上げでは飛ばす */
-export const flagImg = (id: string) => `<img class="flag" src="${flagUrl(id)}" alt="">`;
+/** クラブの旗は、真ん中にエンブレムを置く */
+const center = (id: string) => (hasCrest(id) ? crestOf(id).replace('width="200" height="200"', 'x="22.5" y="10" width="45" height="40" preserveAspectRatio="none"') : '');
+export const flagUrl = (id: string) => URLS[id] ?? `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="360" height="270" viewBox="0 0 90 60" preserveAspectRatio="none">${FLAGS[id] ?? '<rect width="90" height="60" fill="#8892a6"/>'}${center(id)}</svg>`)}`;
+/** 名前の横に置く旗。クラブはエンブレムにする。名前が必ず並ぶので、読み上げでは飛ばす */
+export const flagImg = (id: string) => `<img class="flag${hasCrest(id) ? ' crest' : ''}" src="${hasCrest(id) ? crestUrl(id) : flagUrl(id)}" alt="">`;

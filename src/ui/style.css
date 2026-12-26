@@ -210,6 +210,7 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 
 /* 国旗 */
 .flag { display: inline-block; width: auto; height: 1em; aspect-ratio: 4 / 3; object-fit: cover; vertical-align: -.12em; box-shadow: 0 0 0 1px rgb(10 23 64 / .25); }
+.flag.crest { height: 1.45em; aspect-ratio: 1; object-fit: contain; vertical-align: -.38em; box-shadow: none; } .side .flag.crest { display: none; } .crest.lg { width: 28px; height: 28px; flex: none; vertical-align: -.5em; margin-right: 4px; }
 .bug .flag { margin-right: 9px; } .bug .tm.r .flag { margin: 0 0 0 9px; }
 .score .flag { margin-right: .4em; }
 
@@ -373,3 +374,5 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 @container (max-height: 480px) { .club .tabs .btn { padding-inline: 10px; } .cash { font-size: 15px; } }
 .paper { background: #f3efe4; color: #1a1f2e; padding: 8px 12px 9px; margin-bottom: 10px; } .paper h3 { margin: 0 0 4px; font-size: 12px; letter-spacing: .2em; color: #6a5a3a; border-bottom: 2px solid #1a1f2e; text-shadow: none; } .paper p { display: flex; gap: 8px; margin: 0; padding: 3px 0; font-size: 13px; line-height: 1.45; border-top: 1px solid rgb(0 0 0 / .12); }
 .paper p.top { font-size: 16.5px; font-weight: 800; border: 0; } .paper i { flex: none; align-self: flex-start; margin-top: 2px; font-style: normal; font-size: 11px; font-weight: 700; line-height: 1.5; padding: 0 5px; background: #24407c; color: #fff; }
+.nats .nat .flag.crest { flex: none; height: 28px; margin: 0 5px 0 -3px; } .nats .nat span:has(.crest) { display: flex; align-items: center; min-width: 0; font-size: 13px; letter-spacing: -.02em; }
+.nats .nat.long span:has(.crest) { font-size: 11.5px; }

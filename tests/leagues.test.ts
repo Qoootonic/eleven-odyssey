@@ -1,3 +1,5 @@
+import { CLUBS } from '../src/data/clubs.ts';
+import { crestOf, hasCrest, leagueSvg } from '../src/data/crests.ts';
 import { describe, expect, it } from 'vitest';
 import { LEAGUES } from '../src/data/leagues.ts';
 import { ALL, NATIONS, SHELVES, shelfOf } from '../src/data/teams/index.ts';
@@ -46,5 +48,13 @@ describe('各国のリーグ', () => {
     const t = LEAGUES[3].teams, r = new Rng(2); let w = 0, l = 0;
     for (let i = 0; i < 300; i++) { const g = autoResult(r, t[0], t[19], false).r.g; w += +(g[0] > g[1]); l += +(g[0] < g[1]); }
     expect(w).toBeGreaterThan(l * 2);
+  });
+});
+
+describe('エンブレム', () => {
+  it('全クラブと全リーグにあり、図柄がすべて違う', () => {
+    const plain = (s: string) => s.replace(/<text.*?<\/text>/g, '').replace(/\b[cl]\d+\b/g, ''), all = [...LEAGUES.flatMap((l) => l.teams), ...CLUBS].map((t) => { expect(hasCrest(t.id)).toBe(true); const s = crestOf(t.id); expect(s).toContain(`>${t.code}</text>`); expect(s).not.toMatch(/undefined|NaN/); return plain(s); });
+    expect(new Set(all).size).toBe(all.length);
+    expect(new Set(LEAGUES.map((l) => { const s = leagueSvg(l.id); expect(s).not.toMatch(/undefined|NaN/); return s; })).size).toBe(LEAGUES.length); expect(hasCrest('japan')).toBe(false);
   });
 });

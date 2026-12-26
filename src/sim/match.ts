@@ -55,6 +55,8 @@ export interface Ctrl {
   swCool: number;
   /** ヘディングダッシュを押してからの受付時間と、次に使えるまでの時間 */
   headWait: number;
+  /** 必殺ボタンを押した後、打てる体勢になるのを待つ残り秒数 */
+  supWait?: number;
   headCool: number;
   idle: number;
 }
@@ -395,6 +397,13 @@ export class Match {
     const heading = this.heading(p);
     if (pad.head && !prev.head) { if (heading) this.dropHead(); else c.headWait = 1; }
     if (own === p && c.headWait > 0 && this.phase === 'play') this.startHead(p);
+    // 必殺ボタン：押すだけで、GKから遠い側を自動で狙う
+    c.supWait = pad.sup ? 0.5 : (c.supWait ?? 0) - DT;
+    if (own === p && c.supWait > 0 && this.free(p) && this.canSuper(p)) {
+      c.supWait = 0; c.charge = c.buf = null;
+      this.startSuper(p, this.p[this.teams[1 - t].gk].z > 0 ? -1 : 1);
+      return;
+    }
     if (own === p && this.free(p) && c.buf) {
       const { btn, c: pow, mod } = c.buf;
       c.buf = null;

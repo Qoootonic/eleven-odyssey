@@ -31,6 +31,17 @@ describe('必殺シュート', () => {
     for (let i = 0; i < 90; i++) { m.p[10].grace = 1; m.step([i < 48 ? pad : emptyPad(), null]); ev = ev.concat(m.events.map((e) => e.type)); m.events.length = 0; }
     expect(ev).toContain('super'); expect(m.sp[0]).toBeLessThan(0.5); expect(m.teams[0].stats.shots).toBe(1);
   });
+  it('必殺ボタンは押すだけで発動し、GKから遠い側を狙う。遠くで押し続けると、打てる位置に入ってから打つ', () => {
+    for (const z of [2, -2]) {
+      const m = mk({ humans: [true, false], special: true }); give(m, 10, 32, 0); m.sp[0] = 1; m.p[m.teams[1].gk].z = z;
+      m.p[10].grace = 1; m.step([{ ...emptyPad(), mz: Math.sign(z), sup: true }, null]);
+      expect(m.sp[0]).toBe(0); expect(m.p[10].kick?.sup).toBeTruthy(); expect(Math.sign(m.p[10].kick!.aimZ!)).toBe(-Math.sign(z));
+    }
+    const m = mk({ humans: [true, false], special: true }); give(m, 10, 14, 2); m.sp[0] = 1; for (const p of m.p) if (p.team === 1 && !m.isGK(p)) p.off = true;
+    let at = 0; for (let i = 0; i < 400 && !at; i++) { m.step([{ ...emptyPad(), mx: m.dir[0], dash: true, sup: true }, null]); if (m.sp[0] < 0.5) at = m.p[10].x * m.dir[0]; }
+    expect(at).toBeGreaterThan(18); expect(at).toBeLessThan(26);
+    const n = mk({ humans: [true, false], special: true }); give(n, 10, 32, 2); n.step([{ ...emptyPad(), sup: true }, null]); expect(n.p[10].kick).toBeNull(); // ゲージ不足
+  });
   it('ゲージが足りない時、遠い時、設定が「なし」の時は打てない', () => {
     const m = mk({ humans: [true, false], special: true }); give(m, 10, 32, 2);
     expect(m.canSuper(m.p[10])).toBe(false); m.sp[0] = 1; expect(m.canSuper(m.p[10])).toBe(true);

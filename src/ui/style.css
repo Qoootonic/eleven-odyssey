@@ -281,7 +281,8 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 .bug .sp.full::after { background: var(--sun); animation: glow .5s infinite alternate; }
 @keyframes glow { to { filter: brightness(1.5); box-shadow: 0 0 9px var(--sun); } }
 .t-super { background: linear-gradient(#ffd23a, #f0432c); color: #fff; opacity: 1; font-size: 15px; box-shadow: 0 0 16px #ffd23a; }
-.t-hint b { color: var(--sun); }
+.t-sup { background: #8a5a12; border-color: var(--sun); font-size: 15px; } .t-sup.t-super { background: linear-gradient(#ffb21f, #e0321c); text-shadow: 0 0 3px #7a1500, 0 1px 2px #7a1500; animation: glow .5s infinite alternate; }
+#touch.sup .t-hint { bottom: auto; top: 50%; transform: translateY(-50%); }
 .banner.super { top: 30%; } .banner.super > div { width: 112%; margin-left: -6%; padding: 6px 0 8px; background: linear-gradient(90deg, transparent, var(--k) 22% 78%, transparent); box-shadow: none; }
 .banner.super b { font-size: clamp(38px, 7cqw, 92px); font-style: italic; text-shadow: 0 4px 0 rgb(0 0 0 / .35); } .banner.super span { font-size: clamp(15px, 1.8cqw, 22px); font-weight: 900; }
 .super.s1 { --k: #c98a00; } .super.s2 { --k: #0f86b8; } .super.s3 { --k: #c92a14; } .super.s4 { --k: #7436c4; }

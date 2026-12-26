@@ -16,7 +16,7 @@ const BITS = ['dash', 'pass', 'shoot', 'through', 'long', 'head'] as const;
 
 export function pack(p: Pad): number {
   const b = BITS.reduce((a, k, i) => a | (p[k] ? 1 << i : 0), 0) | ((p.mod ?? 0) << 6);
-  return (((Math.round(clamp(p.mx, -1, 1) * 100) & 255) << 24) | ((Math.round(clamp(p.mz, -1, 1) * 100) & 255) << 16) | (b << 8) | (p.power === undefined ? 255 : Math.round(clamp(p.power, 0, 1) * 200))) >>> 0;
+  return (((Math.round(clamp(p.mx, -1, 1) * 100) & 255) << 24) | ((Math.round(clamp(p.mz, -1, 1) * 100) & 255) << 16) | (b << 8) | (p.sup ? 254 : p.power === undefined ? 255 : Math.round(clamp(p.power, 0, 1) * 200))) >>> 0;
 }
 export function unpack(v: number): Pad {
   const p = emptyPad(), pw = v & 255;
@@ -24,7 +24,8 @@ export function unpack(v: number): Pad {
   BITS.forEach((k, i) => { p[k] = !!((v >> (8 + i)) & 1); });
   const mod = (v >> 14) & 3;
   if (mod) p.mod = mod as 1 | 2 | 3;
-  if (pw !== 255) p.power = Math.min(1, pw / 200);
+  if (pw === 254) p.sup = true; // 強さの欄の空き番号を使う
+  else if (pw !== 255) p.power = Math.min(1, pw / 200);
   return p;
 }
 const NONE = pack(emptyPad());

@@ -70,6 +70,7 @@ describe('オンライン対戦', () => {
     const p = { ...emptyPad(), mx: -0.71, mz: 1, dash: true, head: true, power: 0.35 };
     expect(unpack(pack(p))).toEqual({ ...p });
     expect(unpack(pack({ ...emptyPad(), long: true, mod: 3 }))).toMatchObject({ long: true, mod: 3 });
+    expect(unpack(pack({ ...emptyPad(), sup: true, dash: true }))).toMatchObject({ sup: true, dash: true }); expect(unpack(pack({ ...emptyPad(), power: 1 })).sup).toBeUndefined();
     expect(unpack(pack(emptyPad()))).toEqual({ ...emptyPad(), head: false });
   });
   it('遅れや取りこぼしのある回線でも、2台の試合が最後まで同じ', () => {

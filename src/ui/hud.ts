@@ -122,11 +122,11 @@ export class Hud {
       this.el.mest.className = p.stamina < 0.4 ? 'low' : '';
       this.root.classList.toggle('touch', input.device === 'touch');
       if (input.device === 'touch') return;
-      const dev = input.device, att = m.attacking(h as 0 | 1), k = (a: 'pass' | 'shoot' | 'through' | 'long' | 'dash' | 'head') => (dev === 'pad' ? padName(input.bind.pad[a]) : keyName(input.bind.key[a]));
-      const key = `${att}${dev}${JSON.stringify(input.bind[dev])}`;
+      const dev = input.device, att = m.attacking(h as 0 | 1), k = (a: 'pass' | 'shoot' | 'through' | 'long' | 'dash' | 'head' | 'sup') => (dev === 'pad' ? padName(input.bind.pad[a]) : keyName(input.bind.key[a]));
+      const sup = m.opts.special && m.sp[h] >= 1, key = `${att}${sup}${dev}${JSON.stringify(input.bind[dev])}`;
       if (this.cache.help !== key) {
         this.cache.help = key;
-        const l = att ? [['pass', 'パス'], ['shoot', 'シュート'], ['through', 'スルーパス'], ['long', 'ロングパス'], ['dash', 'ダッシュ'], ['head', 'ヘッド']] as const
+        const l = att ? [['pass', 'パス'], ['shoot', 'シュート'], ['through', 'スルーパス'], ['long', 'ロングパス'], ['dash', 'ダッシュ'], ['head', 'ヘッド'], ...(sup ? [['sup', '必殺シュート']] as const : [])] as const
           : [['pass', '選手切替'], ['shoot', 'スライディング'], ['through', 'GK飛び出し'], ['long', '体を寄せる'], ['dash', 'ダッシュ']] as const;
         this.el.help.innerHTML = l.map(([a, n]) => `<span><kbd>${esc(k(a))}</kbd>${n}</span>`).join('　 ');
       }

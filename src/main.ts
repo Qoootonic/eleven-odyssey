@@ -612,7 +612,7 @@ function config(back: () => void) {
   const body = cfgTab === 'play' ? [
     choice(h, 'sup', '必殺シュート', settings.special ? 'y' : 'n', [['y', 'あり'], ['n', 'なし']], (v) => { settings.special = v === 'y'; redo(); }),
     choice(h, 'rep', 'ゴールのリプレイ', settings.replay ? 'y' : 'n', [['y', 'あり'], ['n', 'なし']], (v) => { settings.replay = v === 'y'; redo(); }),
-    '<p>必殺シュートは、ゲージがたまった時にシュートを最大まで長押しすると打てます。</p>',
+    '<p>必殺シュートは、ゲージがたまった時に「必殺」ボタンを押すと打てます。</p>',
   ] : cfgTab === 'ctrl' ? [
     choice(h, 'touch', 'スマホの操作', settings.touch, [['puni', 'なぞり操作'], ['flick', 'はじくボタン'], ['pad', '画面のコントローラー']], (v) => { settings.touch = v; redo(); }),
     choice(h, 'dash', 'ダッシュ', settings.dash, [['flick', 'はじく'], ['always', 'いつも'], ['far', '大きく倒す']], (v) => { settings.dash = v; redo(); }),
@@ -1013,7 +1013,7 @@ function tick(now: number) {
   sound.watch(live && !paused && !net?.paused ? heard : null, side());
   sound.scene(live && !drill && !paused && !net?.paused ? heard : null, 1, dt);
   const mine = match.ctrl[side()].cur;
-  touch.power = live && !pk && !drill && match.teams[side()].human && match.canSuper(match.p[mine]) && match.owner()?.id === mine;
+  touch.power = !(live && !pk && !drill && match.opts.special && match.teams[side()].human && match.sp[side()] >= 1 && match.phase === 'play' && match.attacking(side())) ? 0 : match.canSuper(match.p[mine]) && match.owner()?.id === mine ? 2 : 1;
   const own = match.owner();
   touch.call = live && match.solo[0] >= 0 && !!own && own.team === 0 && own.id !== match.solo[0];
   coachEl.classList.toggle('off', ui.open || !!view.show);

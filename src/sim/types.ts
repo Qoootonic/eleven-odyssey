@@ -59,6 +59,8 @@ export interface Pad {
   long: boolean;
   /** ヘディングダッシュ */
   head?: boolean;
+  /** 必殺シュート */
+  sup?: boolean;
   /** フリックなど、押した瞬間に強さが決まる入力（0〜1） */
   power?: number;
   /** ボタンを押したままはじいた向き。1 上、2 下、3 横。蹴り方や守り方が変わる */

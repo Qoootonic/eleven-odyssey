@@ -1,7 +1,7 @@
 import { atan2, cos, sin } from '../sim/dmath.ts';
 import { DT, HL } from '../sim/const.ts';
 import { anchor } from '../sim/ai.ts';
-import { Match, type MatchOpts } from '../sim/match.ts';
+import { AIRS, Match, type MatchOpts } from '../sim/match.ts';
 import type { MatchEvent, Player, TeamData, TeamId } from '../sim/types.ts';
 import { angDiff, clamp, hyp, Rng } from '../sim/util.ts';
 import { Recorder, type Clip } from '../render/replay.ts';
@@ -50,6 +50,8 @@ export class SceneMaker {
   tries = 0;
   private n = 0;
   private miss = 0;
+  /** この場面は、クロスに直接合わせる形で作る */
+  private air = false;
   private run: { m: Match; rec: Recorder; ev: { at: number; e: MatchEvent }[]; t: number; k: number; hold: number; end: number; hit: number; post: boolean } | null = null;
   private rng: Rng;
   beats: Beat[];
@@ -60,7 +62,10 @@ export class SceneMaker {
   work(steps: number) { for (let i = 0; i < steps && !this.done; i++) this.step(); }
 
   private begin() {
-    const b = this.beats[this.n], rng = this.rng, t = b.team, o = (1 - t) as TeamId;
+    const b = this.beats[this.n], rng = this.rng;
+    if (!this.miss) this.air = b.by !== undefined && rng.next() < 0.3;
+    else if (this.miss > 90) this.air = false; // 合わなければ、ふつうの形に戻す
+    const t = b.team, o = (1 - t) as TeamId;
     const teams = this.o.teams.map((d, i) => (i === t ? withPlayers(d, [b.who, ...(b.by !== undefined ? [b.by] : [])]) : d)) as [TeamData, TeamData];
     const m = new Match({ ...this.o, teams, halfMinutes: 5, humans: [false, false], seed: Math.floor(rng.next() * 2 ** 31), special: false });
     m.noClock = m.noSubs = true; m.hideCursor = true;
@@ -69,7 +74,7 @@ export class SceneMaker {
     // 何度も止められたら、相手のGKの反応を少しずつ遅くする
     m.teams[o].skill = { ...m.teams[o].skill, steal: 0.35, press: 0.6, react: m.teams[o].skill.react + (b.goal ? Math.min(0.5, this.miss * 0.02) : 0) };
     const me = m.p.find((p) => p.team === t && p.info.no === b.who)!, by = m.p.find((p) => p.team === t && p.info.no === b.by), d = m.dir[t];
-    const first = by ?? me, wide = rng.next() < 0.45, z = (rng.next() < 0.5 ? -1 : 1) * (wide ? rng.range(16, 27) : rng.range(1, 12)), x = by ? rng.range(8, wide ? 32 : 22) : rng.range(10, 22), a = m.ball;
+    const first = by ?? me, wide = this.air || rng.next() < 0.45, z = (rng.next() < 0.5 ? -1 : 1) * (wide ? rng.range(16, 27) : rng.range(1, 12)), x = by ? rng.range(8, wide ? 32 : 22) : rng.range(10, 22), a = m.ball;
     m.phase = 'play'; m.phaseT = 0; m.restart = m.next = null; m.poss = t;
     a.x = a.ox = x * d; a.z = a.oz = z;
     for (const p of m.p) {
@@ -98,6 +103,8 @@ export class SceneMaker {
     const r = this.run!, b = this.beats[this.n], { m } = r, me = m.p.find((p) => p.team === b.team && p.info.no === b.who)!, d = m.dir[b.team];
     const c = m.owner();
     if (r.end < 0 && m.phase === 'play' && c && c.team === b.team && (c === me || c.info.no === b.by)) this.lead(m, c);
+    if (this.air && !c && m.ball.shotBy < 0) for (const q of m.p) if (q !== me && !m.isGK(q)) q.cool = Math.max(q.cool, 0.05); // クロスは狙った選手まで届く
+    if (!c && b.by !== undefined) me.airTry = -1; // 浮き球のパスには、直接合わせやすくする
     m.step([null, null]); r.t += DT; r.k++; r.rec.push(m);
     for (const e of m.events) {
       r.ev.push({ at: r.t, e });
@@ -108,14 +115,15 @@ export class SceneMaker {
     const title = `${m.teams[0].data.code} ${b.score[0]} - ${b.score[1]} ${m.teams[1].data.code}`, clock = `${b.min > 90 ? '延長' : ''}${b.min}分`;
     if (m.phase === 'goal') {
       const g = m.goals[0];
-      if (!b.goal || g.own || g.team !== b.team || g.no !== b.who || g.assist?.no !== b.by || r.t < 2.2 + m.phaseT) { this.fail(); return; }
+      if (!b.goal || g.own || (this.air && !g.air) || g.team !== b.team || g.no !== b.who || g.assist?.no !== b.by || r.t < 2.2 + m.phaseT) { this.fail(); return; }
       if (m.phaseT < 2.6) return;
-      this.keep(r.rec.cut(m, m.phaseT, true, title, `${clock}　${g.name}${g.assist ? `（アシスト ${g.assist.name}）` : ''}`));
+      this.keep(r.rec.cut(m, m.phaseT, true, title, `${clock}　${g.name}${g.assist ? `（アシスト ${g.assist.name}）` : ''}${g.air ? `　${AIRS[g.air]}` : ''}`));
       return;
     }
     if (r.end > 0 && r.t >= r.end) {
       if (r.hit < 2.2) { this.fail(); return; }
-      this.keep(r.rec.cut(m, r.t - r.hit, false, r.post ? '惜しい！' : 'ナイスセーブ！', `${clock}　${me.info.name}のシュート`));
+      const air = r.ev.map((q) => q.e).find((e) => e.type === 'air');
+      this.keep(r.rec.cut(m, r.t - r.hit, false, r.post ? '惜しい！' : 'ナイスセーブ！', `${clock}　${me.info.name}の${air?.type === 'air' ? AIRS[air.kind] : 'シュート'}`));
       return;
     }
     if (r.end > 0) return;
@@ -128,7 +136,7 @@ export class SceneMaker {
     if (own === by || own === me) own.grace = Math.max(own.grace, 0.2); // 決まる場面なので、奪われずに運べる
     r.hold = own.st === 'run' ? r.hold + DT : 0;
     if (own === by && r.hold > 0.9) {
-      const far = hyp(me.x - by.x, me.z - by.z), ahead = (me.x - by.x) * d, kind = far > 19 ? 'long' : ahead > 5 && Math.abs(by.z) < 17 ? 'through' : 'pass';
+      const far = hyp(me.x - by.x, me.z - by.z), ahead = (me.x - by.x) * d, kind = far > (this.air ? 9 : 19) ? 'long' : ahead > 5 && Math.abs(by.z) < 17 ? 'through' : 'pass';
       m.startKick(by, { kind, c: kind === 'long' ? 0.5 : 0.35, dx: me.x - by.x, dz: me.z - by.z, t: 0.07, target: me.id }); r.hold = 0;
     } else if (own === me && r.hold > 0.3 && (!by || m.assist?.to === me.id)) {
       const D = hyp(HL - me.x * d, me.z);

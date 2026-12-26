@@ -3,7 +3,7 @@ import { BOX_D, BOX_HW, CHARGE_TIME, CIRCLE, DT, GOAL_H, GOAL_HW, HL, HW, MAX_SU
 import { newBall, predict, stepBall, type PathPt } from './ball.ts';
 import { fitness, FORMATIONS, reassign, type Slot } from './formations.ts';
 import { DEFAULT_TACTICS, emptyPad } from './types.ts';
-import type { Ball, Btn, GoalRec, Kick, KickKind, MatchEvent, Pad, Phase, Player, PlayerData, PStat, Restart, Stats, Tactics, TeamData, TeamId, Weather } from './types.ts';
+import type { Air, Ball, Btn, GoalRec, Kick, KickKind, MatchEvent, Pad, Phase, Player, PlayerData, PStat, Restart, Stats, Tactics, TeamData, TeamId, Weather } from './types.ts';
 import { angDiff, clamp, hyp, lerp, Rng } from './util.ts';
 import { aiTeam, aiRestart, anchor, laneSafety, aiSubs } from './ai.ts';
 import { performKick, pickTarget } from './kick.ts';
@@ -16,6 +16,9 @@ const WX: Record<Weather, { roll: number; err: number; speed: number; grip: numb
 };
 /** 必殺シュートの名前。選手ごとに1つ持つ */
 export const SUPERS = ['流星ストライク', '落花ドライブ', '雷光バレット', '三日月カーブ'];
+/** 浮き球に合わせるシュートの名前 */
+export const AIRS: Record<Air, string> = { volley: 'ボレーシュート', dhead: 'ダイビングヘッド', over: 'オーバーヘッド' };
+const AIR_LEN: Record<Air, number> = { volley: 0.75, dhead: 1.15, over: 1.25 }, AIR_HIT = 0.2;
 export const superOf = (p: { no: number; name: string }) => ((p.no * 3 + p.name.length) % 4) + 1;
 
 /** CPUの強さ */
@@ -278,7 +281,7 @@ export class Match {
     this.moveBall();
     if (this.phase === 'play') {
       this.tackles();
-      if (b.owner < 0) this.contacts();
+      if (b.owner < 0) { this.airs(); if (b.owner < 0 && this.phase === 'play') this.contacts(); }
       this.teams[this.poss].stats.poss += DT;
       this.possT = this.poss === poss ? this.possT + DT : 0;
       if (this.pass && (this.pass.t += DT) > 4) this.pass = null;
@@ -400,8 +403,8 @@ export class Match {
         const shot = btn === 'shoot';
         b.y = shot ? 0.9 : b.y;
         performKick(this, p, { kind: shot ? 'shot' : btn, c: pow, dx: cos(a), dz: sin(a), t: 0, aimZ: shot && stick && pad.mz ? pad.mz * 3.25 : undefined }, !shot);
-        this.setState(p, shot ? 'kick' : 'jump', shot ? 0.3 : 0.4);
-        if (shot) p.t = 0.1;
+        this.setState(p, shot ? 'volley' : 'jump', shot ? AIR_LEN.volley : 0.4);
+        if (shot) { p.t = AIR_HIT; p.air = null; b.air = 'volley'; }
         return;
       }
       if (btn === 'shoot' && pow >= 1 && mod !== 1 && mod !== 2 && this.canSuper(p)) {
@@ -561,6 +564,7 @@ export class Match {
         if (has && p.sprint) acc = heads ? 13 : 21;
       } else if (p.st === 'slide') { acc = p.t < 0.42 ? 3 : 26; }
       else if (p.st === 'dive') acc = p.t < 0.45 ? 1 : 22;
+      else if (p.st === 'volley' || p.st === 'dhead' || p.st === 'over') acc = p.t < AIR_HIT ? 1 : p.st === 'dhead' && p.t < 0.5 ? 6 : 14;
       else acc = 16;
       const ax = wx - p.vx, az = wz - p.vz, a = hyp(ax, az), k = a > 0 ? Math.min(1, (acc * DT) / a) : 0;
       p.vx += ax * k; p.vz += az * k;
@@ -574,9 +578,13 @@ export class Match {
         if (this.isGK(p) && !has && sp < 6) want = atan2(b.z - p.z, b.x - p.x);
         p.face += clamp(angDiff(want, p.face), -13 * DT, 13 * DT);
       }
+      // 振り足をゴールへ向ける。オーバーヘッドだけは背中を向けたまま
+      if ((p.st === 'volley' || p.st === 'dhead') && p.t < AIR_HIT) p.face += clamp(angDiff(atan2(-p.z, HL * this.dir[p.team] - p.x), p.face), -12 * DT, 12 * DT);
       // 高さ（ジャンプ・ダイブ）
       if (p.st === 'jump') p.y = Math.max(0, sin((p.t / p.dur) * Math.PI) * 0.55);
       else if (p.st === 'dive') p.y = Math.max(0, sin(Math.min(1, p.t / 0.55) * Math.PI) * 0.35 * p.diveY);
+      else if (p.st === 'over') p.y = Math.max(0, sin(Math.min(1, p.t / 0.55) * Math.PI) * 0.34);
+      else if (p.st === 'dhead') p.y = Math.max(0, sin(Math.min(1, p.t / 0.45) * Math.PI) * 0.08);
       else p.y = 0;
       // 体力
       if (this.phase === 'play') {
@@ -713,6 +721,60 @@ export class Match {
     }
   }
 
+  /** 浮き球に、足や頭で直接合わせてシュートする。少し先の球の位置を読んで振り始め、当たる瞬間に打つ */
+  airs() {
+    const b = this.ball;
+    for (const p of this.p) {
+      if (!p.air) continue;
+      if (p.st !== 'volley' && p.st !== 'dhead' && p.st !== 'over') { p.air = null; continue; }
+      if ((p.air.t -= DT) > 0) continue;
+      const { c } = p.air, kind = p.st, dur = p.dur, t = p.t, face = p.face;
+      p.air = null;
+      if (hyp(b.x - p.x, b.z - p.z) > 1.7 || b.y > 2.9 || b.y < 0.25) continue; // 先に触られて空振り
+      this.touch(p);
+      if (this.phase !== 'play') return;
+      const pad = this.ctrl[p.team].prev, aim = this.isHuman(p) && Math.abs(pad.mz) > 0.25 ? pad.mz * 3.25 : undefined;
+      b.owner = p.id;
+      performKick(this, p, { kind: 'shot', c, dx: this.dir[p.team], dz: 0, t: 0, aimZ: aim, air: kind }, kind === 'dhead');
+      p.st = kind; p.dur = dur; p.t = t; b.air = kind;
+      if (kind === 'over') p.face = face;
+      this.events.push({ type: 'air', kind, team: p.team, name: p.info.name });
+      return;
+    }
+    if (b.y < 0.3 && b.vy <= 0 || b.shotBy >= 0 || this.noDirect === b.lastTeam) return;
+    const at = (t: number) => ({ x: b.x + b.vx * t, y: b.y + b.vy * t - 6.25 * t * t, z: b.z + b.vz * t }), q = at(AIR_HIT), q2 = at(AIR_HIT + 0.1), team = b.lastTeam, d = this.dir[team];
+    if (q.y < 0.42 || q.y > 2.5) return;
+    for (const p of this.p) {
+      if (p.team !== team || p.off || p.st !== 'run' || p.cool > 0 || p.contact === b.kickId || p.id === b.lastTouch || this.isGK(p) || this.offside.includes(p.id)) continue;
+      const D = hyp(HL * d - p.x, p.z);
+      if (D > 22 || D < 2.5 || p.x * d > HL - 1) continue;
+      const px = p.x + p.vx * AIR_HIT, pz = p.z + p.vz * AIR_HIT, r = hyp(q.x - px, q.z - pz);
+      if (r > 1.9) continue;
+      const away = Math.abs(angDiff(atan2(-p.z, HL * d - p.x), p.face));
+      const pull = this.isHuman(p) && this.ctrl[p.team].prev.mx * d < -0.35; // ゴールと逆へ倒しながらなら、向きによらず狙える
+      let kind: Air | null = null;
+      if ((away > 1.75 || pull) && q.y > 1.2 && r < 1 && D < 17) kind = 'over';
+      else if (r < 0.95 && q.y < 1.5) kind = 'volley';
+      else if (r > 0.75 && q.y > 0.5 && q.y < 1.7 && D < 17 && away < 1.9 && hyp(p.vx, p.vz) > 2.8 && ((q.x - px) * d) / r > -0.4 && hyp(q2.x - px - p.vx * 0.1, q2.z - pz - p.vz * 0.1) > r - 0.45) kind = 'dhead'; // 走っても届かない球へ飛び込む
+      if (!kind) continue;
+      const c = this.ctrl[p.team];
+      let pow = 0.4;
+      if (this.isHuman(p)) { // 操作中の選手は、シュートを押しておいた時だけ
+        if (c.buf?.btn !== 'shoot') continue;
+        pow = clamp(c.buf.c, 0.3, 0.75); c.buf = null;
+      } else {
+        if (p.airTry === b.kickId) continue;
+        p.airTry = b.kickId;
+        if (this.rng.next() > (kind === 'over' ? 0.03 + this.attr(p, 'sht') * 0.12 : kind === 'dhead' ? 0.5 : 0.12 + this.attr(p, 'sht') * 0.28)) continue;
+      }
+      if (kind === 'over' && pull) p.face = atan2(p.z * 0.3, -d);
+      this.setState(p, kind, AIR_LEN[kind]);
+      p.air = { t: AIR_HIT, c: pow };
+      const k = kind === 'dhead' ? 1 : 0.6, vx = p.vx + ((q.x - px) / AIR_HIT) * k, vz = p.vz + ((q.z - pz) / AIR_HIT) * k, v = hyp(vx, vz), lim = kind === 'dhead' ? 10.5 : 8;
+      p.vx = v > lim ? (vx / v) * lim : vx; p.vz = v > lim ? (vz / v) * lim : vz;
+      return;
+    }
+  }
   /** フリーのボールに触れる */
   contacts() {
     const b = this.ball;
@@ -827,7 +889,7 @@ export class Match {
   /** ボールを離す */
   release(p: Player, vx: number, vy: number, vz: number) {
     const b = this.ball;
-    b.owner = -1; b.held = false; b.kickId++; b.head = -1; b.sup = 0;
+    b.owner = -1; b.held = false; b.kickId++; b.head = -1; b.sup = 0; b.air = null;
     b.vx = vx; b.vy = vy; b.vz = vz; b.ax = b.az = 0;
     p.contact = b.kickId;
     this.path = predict(b);
@@ -884,6 +946,7 @@ export class Match {
     if (this.phase === 'play') { this.checkOut(); return; }
     if (this.phase === 'goal') {
       const s = this.p[this.scorer];
+      if (s && s.st === 'run') this.setState(s, 'celebrate', 99);
       if (s && s.st === 'celebrate') {
         const cx = HL * Math.sign(b.x || 1) - 6 * Math.sign(b.x || 1), cz = (s.z >= 0 ? 1 : -1) * (HW - 5);
         s.tx = cx; s.tz = cz; s.sprint = true;
@@ -933,12 +996,12 @@ export class Match {
     const og = !!s && s.team !== t;
     const name = s?.info.name ?? '';
     const as = !og && s && this.assist && this.assist.to === s.id && this.assist.by !== s.id ? this.p[this.assist.by].info : null;
-    this.goals.push({ team: t, no: s?.info.no ?? 0, name, min: this.label(), own: og, ...(as && { assist: { no: as.no, name: as.name } }), ...(!og && this.ball.sup && { sup: this.ball.sup }) });
+    this.goals.push({ team: t, no: s?.info.no ?? 0, name, min: this.label(), own: og, ...(as && { assist: { no: as.no, name: as.name } }), ...(!og && this.ball.sup && { sup: this.ball.sup }), ...(!og && this.ball.air && { air: this.ball.air }) });
     if (s && !og) this.stat(s).g++;
     if (as) this.stat(this.p[this.assist!.by]).a++;
     this.gauge((1 - t) as TeamId, 0.18); this.gauge(t, 0.05);
     this.assist = null;
-    this.events.push({ type: 'goal', team: t, name, own: og }, { type: 'whistle', kind: 'start' });
+    this.events.push({ type: 'goal', team: t, name, own: og, ...(!og && this.ball.air && { air: this.ball.air }) }, { type: 'whistle', kind: 'start' });
     this.phase = 'goal'; this.phaseT = 0; this.wiped = false;
     this.stoppage += 30;
     this.pass = null; this.offside = [];
@@ -947,10 +1010,11 @@ export class Match {
     for (const p of this.p) {
       if (p.off) continue;
       p.tx = p.x; p.tz = p.z; p.sprint = false;
-      if (p.st === 'dive' || p.st === 'slide' || p.st === 'down') continue;
+      if (p.st === 'dive' || p.st === 'slide' || p.st === 'down' || p.st === 'over' || p.st === 'dhead') continue;
       this.setState(p, p.team === t ? 'celebrate' : 'dejected', 99);
     }
-    this.setState(this.p[this.scorer], 'celebrate', 99);
+    const by = this.p[this.scorer];
+    if (by.st !== 'over' && by.st !== 'dhead') this.setState(by, 'celebrate', 99); // 倒れている時は、起き上がってから喜ぶ
     this.next = { type: 'kickoff', team: (1 - t) as TeamId, x: 0, z: 0, indirect: false, taker: -1 };
   }
   kickoff(t: TeamId) {

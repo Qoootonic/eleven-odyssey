@@ -20,7 +20,7 @@ import { TIMES, WEATHERS } from './render/sky.ts';
 import { addHistory, addRecord, commit, compOf, exportText, importText, loadSlot, readSlot, save, writeSlot, type CompId, type DayTime, type Mid, type Mode, type Tie } from './save.ts';
 import { bracketHtml, compRank, fixturesHtml, natBtn, rankHtml, tablesHtml, teamLabel } from './ui/comp.ts';
 import { QualityCtl } from './render/quality.ts';
-import { freeze, Match, mvp, rating, SUPERS, thaw } from './sim/match.ts';
+import { AIRS, freeze, Match, mvp, rating, SUPERS, thaw } from './sim/match.ts';
 import { Touch } from './input/touch.ts';
 import { DEFAULT_POS, saveSettings, settings, type SkillId } from './settings.ts';
 import { NetGame } from './net/game.ts';
@@ -712,8 +712,9 @@ function rushing(ms: number) {
     for (const e of m.events) {
       r.ev.push({ at: m.tick, e });
       if (e.type === 'post') r.near = { left: 1.2, title: '惜しい！', note: `${at()}　ゴールの枠に当たったシュート` };
+      if (e.type === 'air' && e.kind === 'over') r.near = { left: 2, title: 'オーバーヘッド！', note: `${at()}　${e.name}` };
       if (e.type === 'super') r.near = { left: 2.6, title: SUPERS[e.move - 1], note: `${at()}　${e.name}` };
-      if (e.type === 'goal') { r.near = null; r.cut = false; goalNote = { title: score(), note: `${at()}　${e.name}${e.own ? '（オウンゴール）' : ''}` }; }
+      if (e.type === 'goal') { r.near = null; r.cut = false; goalNote = { title: score(), note: `${at()}　${e.name}${e.own ? '（オウンゴール）' : e.air ? `　${AIRS[e.air]}` : ''}` }; }
     }
     m.events.length = 0;
     while (r.ev.length && r.ev[0].at < m.tick - 600) r.ev.shift();
@@ -912,8 +913,9 @@ function stepped(was: Match['phase']) {
     hud.event(e, match); sound.online = !!net; sound.event(e, match, side());
     if (pk || drill) continue;
     if (e.type === 'super') { slow = 0.75; chance = { t: 2.6, title: SUPERS[e.move - 1], note: `${e.name}　${match.teams[e.team].data.name}` }; }
+    if (e.type === 'air' && e.kind === 'over') chance = { t: 2, title: 'オーバーヘッド！', note: `${Math.floor(match.clock / 60) + 1}分　${e.name}` };
     if (e.type === 'post') chance = { t: 1.2, title: '惜しい！', note: `${Math.floor(match.clock / 60) + 1}分　ゴールの枠に当たったシュート` };
-    if (e.type === 'goal') { chance = null; goalNote = { title: `${match.teams[0].data.code} ${match.teams[0].stats.goals} - ${match.teams[1].stats.goals} ${match.teams[1].data.code}`, note: `${Math.floor(match.clock / 60) + 1}分　${e.name}${e.own ? '（オウンゴール）' : ''}` }; }
+    if (e.type === 'goal') { chance = null; goalNote = { title: `${match.teams[0].data.code} ${match.teams[0].stats.goals} - ${match.teams[1].stats.goals} ${match.teams[1].data.code}`, note: `${Math.floor(match.clock / 60) + 1}分　${e.name}${e.own ? '（オウンゴール）' : e.air ? `　${AIRS[e.air]}` : ''}` }; }
   }
   if (!pk && !drill) scenes();
   if (match.phase !== was && match.phase === 'halftime') { setTimeout(() => { if (match.phase === 'halftime') halftime(); }, 1100); hud.say(match.half === 1 ? '前半終了' : match.half === 2 ? '延長戦へ' : '延長前半終了', '', '', 1.1); }

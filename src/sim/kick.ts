@@ -133,7 +133,7 @@ function shot(m: Match, p: Player, k: Kick, head: boolean, pk: boolean, fk: bool
   if (D > 46 && !pk) { k.kind = 'clear'; m.release(p, d * 24, 9, k.dz * 9); m.events.push({ type: 'kick', power: 0.9 }); return; }
   const volley = !head && b.y > 0.35, mod = head ? 0 : k.mod ?? 0, loop = mod === 1, curl = mod === 2;
   if (mod === 3) k.c = Math.max(k.c, 0.6); else if (curl) k.c = clamp(k.c, 0.4, 0.7);
-  const v = (curl ? 0.94 : 1) * (head ? 14 + 5 * k.c + 3 * a : (mod === 3 ? 4 : 0) + (pk ? 21 : 20) + 11 * k.c + 6 * a + (volley ? 2 : 0));
+  const v = (curl ? 0.94 : 1) * (head ? 14 + 5 * k.c + 3 * a : (mod === 3 ? 4 : 0) + (pk ? 21 : 20) + 11 * k.c + 6 * a + (volley ? 2 : 0) + (k.air === 'dhead' ? 3 : k.air === 'over' ? -3 : 0));
   let aim = k.aimZ;
   if (aim === undefined) {
     // スティックを上下に倒していない時は、GKから遠い側へ
@@ -143,11 +143,11 @@ function shot(m: Match, p: Player, k: Kick, head: boolean, pk: boolean, fk: bool
   aim = clamp(aim, -3.35, 3.35);
   const facing = Math.abs(angDiff(atan2(-b.z, gx - b.x), p.face));
   const sg = pk ? 0.22 + (1 - a) * 0.35 + Math.max(0, k.c - 0.75) * 1.6
-    : (0.3 + (1 - a) * 1.05) * (D / 17) * (0.75 + 0.75 * k.c) * (1 + (fk ? 0 : m.pressure(p)) * 0.7) * (facing > 1.2 && !head ? 1.5 : 1) * (volley ? 1.2 : 1) * (head ? 1.15 : 1);
+    : (0.3 + (1 - a) * 1.05) * (D / 17) * (0.75 + 0.75 * k.c) * (1 + (fk ? 0 : m.pressure(p)) * 0.7) * (facing > 1.2 && !head ? 1.5 : 1) * (volley ? 1.2 : 1) * (head ? 1.15 : 1) + (k.air ? /* 浮き球に合わせるのは、近くても散りやすい */ { volley: 1.15, dhead: 0.55, over: 2.8 }[k.air] : 0);
   const wide = curl ? 0.75 : mod === 3 ? 2 : 1; // 巻くと正確に、強く打つと散る
   const z = aim + m.rng.gauss() * sg * wide * err;
   let y = head ? 0.5 + m.rng.next() * 1.4 : 0.12 + 2.15 * pow(k.c, 1.5) * (fk ? 1.05 : 1);
-  y = Math.max(0.05, y + m.rng.gauss() * sg * 0.38 * err);
+  y = Math.max(0.05, y + m.rng.gauss() * sg * (k.air ? 0.6 : 0.38) * err);
   if (loop) y = clamp(1.5 + m.rng.gauss() * sg * 0.5 * err, 0.6, 3.4); // GKの頭を越して落とす
   else if (mod === 3 && !fk) y *= 0.8;
   if (fk && y < 1.2) y = 1.2 + m.rng.next() * 0.8;

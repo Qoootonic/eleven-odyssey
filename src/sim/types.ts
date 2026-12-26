@@ -82,10 +82,13 @@ export interface Kick {
   sup?: number;
   /** 蹴り方。シュートは 1 ループ、2 コントロール、3 強く。パスは 3 強く、スルーはどれでも浮き球 */
   mod?: number;
+  air?: Air;
 }
 
 /** run=自由に動ける。それ以外は動作中 */
-export type PState = 'run' | 'kick' | 'slide' | 'stagger' | 'down' | 'dive' | 'jump' | 'celebrate' | 'dejected';
+export type PState = 'run' | 'kick' | 'slide' | 'stagger' | 'down' | 'dive' | 'jump' | 'celebrate' | 'dejected' | Air;
+/** 浮き球に直接合わせるシュート：ボレー、ダイビングヘッド、オーバーヘッド */
+export type Air = 'volley' | 'dhead' | 'over';
 
 export interface Player {
   id: number;
@@ -119,6 +122,10 @@ export interface Player {
   diveZ: number; diveY: number;
   react: number;
   used: boolean; // 交代で入った選手か
+  /** 浮き球に合わせている途中。t は当たるまでの秒数 */
+  air?: { t: number; c: number } | null;
+  /** 合わせるかを最後に考えたキック番号 */
+  airTry?: number;
 }
 
 export interface Ball {
@@ -141,6 +148,8 @@ export interface Ball {
   /** 前からゴールへ入り、網の中にあるか */
   net: boolean;
   sup: number;
+  /** 直前のシュートが浮き球に合わせたものなら、その種類 */
+  air?: Air | null;
 }
 export type Weather = 'sunny' | 'cloudy' | 'rain' | 'snow';
 /** 1試合の個人成績 */
@@ -160,13 +169,14 @@ export interface Stats {
   goals: number; shots: number; onTarget: number; passes: number; passOk: number;
   fouls: number; corners: number; offsides: number; yellow: number; red: number; saves: number; poss: number;
 }
-export interface GoalRec { team: TeamId; no: number; name: string; min: string; own: boolean; assist?: { no: number; name: string }; /** 必殺シュートの種類 */ sup?: number }
+export interface GoalRec { team: TeamId; no: number; name: string; min: string; own: boolean; assist?: { no: number; name: string }; /** 必殺シュートの種類 */ sup?: number; air?: Air }
 
 export type MatchEvent =
   | { type: 'wipe' }
   | { type: 'whistle'; kind: 'start' | 'foul' | 'half' | 'full' | 'out' }
   | { type: 'kick'; power: number }
-  | { type: 'goal'; team: TeamId; name: string; own: boolean }
+  | { type: 'goal'; team: TeamId; name: string; own: boolean; air?: Air }
+  | { type: 'air'; kind: Air; team: TeamId; name: string }
   | { type: 'post' }
   | { type: 'super'; team: TeamId; name: string; move: number }
   | { type: 'save'; name: string }

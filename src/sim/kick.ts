@@ -1,11 +1,12 @@
 import { atan2, cos, pow, sin, sq } from './dmath.ts';
 import { GOAL_H, GRAV, HL, HW } from './const.ts';
+import { laneSafety } from './ai.ts';
 import type { Match } from './match.ts';
 import type { Kick, Player } from './types.ts';
 import { angDiff, clamp, hyp } from './util.ts';
 
 /** スティックの方向と強さから、いちばん自然な受け手を選ぶ */
-export function pickTarget(m: Match, p: Player, dx: number, dz: number, want: number, maxAng: number, deep: boolean): number {
+export function pickTarget(m: Match, p: Player, dx: number, dz: number, want: number, maxAng: number, deep: boolean, safe = false): number {
   const a = atan2(dz, dx), d = m.dir[p.team], line = m.offsideLine(p.team);
   let best = -1, bs = -1e9;
   for (const q of m.mates(p.team)) {
@@ -20,6 +21,7 @@ export function pickTarget(m: Match, p: Player, dx: number, dz: number, want: nu
     s += Math.min(1, m.nearest(p.team === 0 ? 1 : 0, q.x, q.z)[1] / 6) * 0.35;
     if (q.x * d > line + 0.2) s -= 1.5; // オフサイドにならない味方を優先
     if (gk) s -= 1.6;
+    if (safe) s += (laneSafety(m, p.team, m.ball.x, m.ball.z, p.x + x, p.z + z, 17) - 1) * 0.9; // 間に相手がいる味方は後回し
     if (s > bs) (bs = s), (best = q.id);
   }
   return best;
@@ -65,10 +67,11 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
   }
 
   const len = hyp(k.dx, k.dz) || 1, dx = k.dx / len, dz = k.dz / len;
+  const human = m.teams[p.team].human;
   let to = k.target ?? -1;
   if (to < 0) {
-    if (kind === 'pass') to = pickTarget(m, p, dx, dz, (thr ? 6 : 9) + k.c * 28, 1.15, false);
-    else if (kind === 'through') to = pickTarget(m, p, dx, dz, 14 + k.c * 26, 1.1, true);
+    if (kind === 'pass') to = pickTarget(m, p, dx, dz, (thr ? 6 : 9) + k.c * 28, 1.15, false, human);
+    else if (kind === 'through') to = pickTarget(m, p, dx, dz, 14 + k.c * 26, 1.1, true, human && !k.mod && k.c <= 0.72);
     else to = pickTarget(m, p, dx, dz, (thr ? 14 : 24) + k.c * 32, 0.95, false);
   }
   const q = to >= 0 ? m.p[to] : null;
@@ -105,9 +108,18 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
     // 折り返し（クロス）は少し前に落とす
     const cross = kind === 'long' && b.x * d > 26 && Math.abs(b.z) > 12 && q.x * d > 32;
     if (cross) { tx = clamp(tx + d * 1, -HL + 3, HL - 3); T = Math.max(0.75, T * 0.85); }
-    const D = hyp(tx - b.x, tz - b.z) || 1;
+    let D = hyp(tx - b.x, tz - b.z) || 1;
     if (kind === 'long' || thr) [vx, vy, vz] = loft(m, tx, tz, T, thr ? 0.9 : cross ? 1.9 : 0.6);
     else {
+      if (human && !head && !r) { // 相手の間を抜けるように、受け手が追いつける範囲で送る場所をずらす
+        const X = tx - b.x, Z = tz - b.z; let bs = -1;
+        for (const w of [0, 0.05, -0.05, 0.1, -0.1, 0.15, -0.15]) {
+          const o = Math.min(w * D, 2.4), g = Math.max(o, -2.4) / D, ax = clamp(b.x + X - Z * g, -HL + 1, HL - 1), az = clamp(b.z + Z + X * g, -HW + 1, HW - 1);
+          const sc = laneSafety(m, p.team, b.x, b.z, ax, az, 17) - Math.abs(w) * 0.8;
+          if (sc > bs) (bs = sc), (tx = ax), (tz = az);
+        }
+        D = hyp(tx - b.x, tz - b.z) || 1;
+      }
       const v = roll(D, va) * (head ? 0.75 : 1);
       vx = ((tx - b.x) / D) * v; vz = ((tz - b.z) / D) * v; vy = head ? 1.5 : 0;
     }

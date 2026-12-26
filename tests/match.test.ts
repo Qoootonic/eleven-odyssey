@@ -4,7 +4,8 @@ import { FORMATIONS } from '../src/sim/formations.ts';
 import { BOX_D, CHARGE_TIME, CIRCLE, DT, GOAL_H, GOAL_HW, HL, HW } from '../src/sim/const.ts';
 import { performKick } from '../src/sim/kick.ts';
 import { tryKeeper } from '../src/sim/keeper.ts';
-import { Match } from '../src/sim/match.ts';
+import { Match, SKILLS } from '../src/sim/match.ts';
+import { pickTarget } from '../src/sim/kick.ts';
 import { emptyPad, type MatchEvent, type Pad, type TeamId } from '../src/sim/types.ts';
 
 const mk = (human = false, seed = 1, half = 5) => new Match({ teams: [TEAMS[0], TEAMS[1]], halfMinutes: half, humans: [human, false], seed });
@@ -395,5 +396,27 @@ describe('ドリブルと抜き技', () => {
   it('球は足元から離れすぎず、ダッシュの方が前へ転がる', () => {
     const far = (dash: boolean) => { const { m, p } = go(1, 0, { gap: 30 }); let mx = 0, mn = 9; for (let i = 0; i < 120; i++) { m.step([pad({ mx: 1, dash }), null]); if (i > 30) { const d = Math.hypot(m.ball.x - p.x, m.ball.z - p.z); mx = Math.max(mx, d); mn = Math.min(mn, d); } } expect(m.ball.owner).toBe(8); return [mn, mx]; };
     const a = far(false), b = far(true); expect(a[0]).toBeGreaterThan(0.3); expect(b[1]).toBeGreaterThan(a[1] + 0.2); expect(b[1]).toBeLessThan(1.5); expect(b[1] - b[0]).toBeGreaterThan(0.3);
+  });
+});
+
+describe('人のパス', () => {
+  const lay = (seed: number, human = true) => {
+    const m = new Match({ teams: [TEAMS[0], TEAMS[1]], halfMinutes: 5, humans: [human, false], seed }), b = m.ball;
+    open(m); m.noClock = true; m.noOffside = true; for (const p of m.p) p.off = ![5, 6, 7, 14].includes(p.id);
+    const put = (i: number, x: number, z: number) => { const p = m.p[i]; p.x = p.ox = p.tx = x; p.z = p.oz = p.tz = z; p.vx = p.vz = 0; };
+    put(5, -10, 0); put(6, 6, 0); put(7, 6, 5.5); put(14, -3, -1);
+    m.p[5].face = 0; b.owner = 5; b.x = -9.4; b.z = 0; m.poss = 0; m.ctrl[0].cur = 5;
+    return m;
+  };
+  it('間に相手がいる味方より、少し横の空いた味方を選ぶ。倒した向きから大きく外れた味方は選ばない', () => {
+    const m = lay(1), p = m.p[5];
+    expect(pickTarget(m, p, 1, 0.12, 16, 1.15, false)).toBe(6);
+    expect(pickTarget(m, p, 1, 0.12, 16, 1.15, false, true)).toBe(7);
+    m.p[7].z = 16; expect(pickTarget(m, p, 1, 0, 16, 1.15, false, true)).toBe(6);
+  });
+  it('難しいほど、相手は早く読んで確実にカットする', () => {
+    const { easy, normal, hard } = SKILLS;
+    expect(easy.read).toBeGreaterThan(normal.read); expect(normal.read).toBeGreaterThan(hard.read);
+    expect(easy.cut).toBeLessThan(normal.cut); expect(normal.cut).toBeLessThan(hard.cut);
   });
 });

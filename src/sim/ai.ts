@@ -64,7 +64,8 @@ export function aiTeam(m: Match, t: TeamId) {
   if (refresh && !ready) {
     ts.chaser = ts.cover = -1;
     if (!own) {
-      ts.chaser = m.fastest(t);
+      // 人が出したパスには、読んでから動き出す
+      ts.chaser = m.pass && m.pass.team !== t && m.teams[m.pass.team].human && m.pass.t < ts.skill.read ? -1 : m.fastest(t);
       if (m.pass && m.pass.team === t && m.pass.to >= 0 && !m.p[m.pass.to].off) ts.chaser = m.pass.to;
     } else if (own.team !== t && !b.held) {
       const l = m.mates(t).filter((q) => !m.isGK(q)).map((q) => ({ q, c: m.defCost(q) })).sort((a, c) => a.c - c.c);

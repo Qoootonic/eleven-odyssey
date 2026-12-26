@@ -20,8 +20,8 @@ export function roundNews(c: Club, f: Fixture): string[] {
   const others = c.comp.fx.filter((q) => q.round === f.round && q.r && q !== f);
   if (!c.world) {
     const t = table(c.comp, 0), at = t.findIndex((q) => q.id === me), left = 13 - f.round;
-    if (c.comp.champion) l.push(`順位｜${nm(t[0].id)}が優勝！${c.name}は${at + 1}位で終える`);
-    else if (f.round >= 2) l.push(`順位｜${at === 0 ? `${c.name}が首位に立つ。2位と勝点${t[0].pts - t[1].pts}差` : at < 2 ? `${c.name}は2位。首位${nm(t[0].id)}を勝点${t[0].pts - t[1].pts}差で追う` : `首位は${nm(t[0].id)}。${c.name}は${at + 1}位、2位まで勝点${t[1].pts - t[at].pts}`}${left <= 4 && left > 0 ? `（残り${left}試合）` : ''}`);
+    if (c.comp.champion) l.push(at === 0 ? `優勝｜${c.name}が${c.season}年目のリーグを制覇！` : `順位｜${nm(t[0].id)}が優勝。${c.name}は${at + 1}位で終える`);
+    else if (f.round >= 2) l.push(`順位｜${at === 0 ? `${c.name}が首位。${t[0].pts === t[1].pts ? '2位とは勝点で並ぶ' : `2位と勝点${t[0].pts - t[1].pts}差`}` : at < 2 ? `${c.name}は2位。首位${nm(t[0].id)}を勝点${t[0].pts - t[1].pts}差で追う` : `首位は${nm(t[0].id)}。${c.name}は${at + 1}位、2位まで勝点${t[1].pts - t[at].pts}`}${left <= 4 && left > 0 ? `（残り${left}試合）` : ''}`);
     // 次の相手の調子
     const n = nextFor(c.comp);
     if (n) {

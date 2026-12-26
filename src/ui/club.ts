@@ -30,7 +30,7 @@ const TABS: [ClubTab, string][] = [['home', 'クラブ'], ['men', '選手'], ['m
 const ORDER = { GK: 0, DF: 1, MF: 2, FW: 3 };
 const st = { tab: 'home' as ClubTab, no: -1, offer: -1, league: 'table' as 'table' | 'ko' | 'fx' | 'rank' };
 /** クラブの旗と、ゲームに出るチームを今の状態に合わせる */
-export function readyClub(c: Club | null) { syncClub(c); if (c) ALL.slice(FIXED).forEach((t, i) => setFlag(t.id, t.kit, i)); }
+export function readyClub(c: Club | null) { syncClub(c); if (c) ALL.slice(FIXED).forEach((t, i) => setFlag(t.id, t.kit, t.code, i)); }
 
 // ───────── 始める画面 ─────────
 const COLORS = ['#ffffff', '#1a1c22', '#8a94a6', '#d42b2b', '#8c1530', '#f07a1c', '#f3c81e', '#8bd13c', '#1f8a4c', '#19a7c9', '#1f5fd0', '#132a6b', '#6a3fc0', '#f08bb4'];

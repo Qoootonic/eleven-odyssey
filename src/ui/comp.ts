@@ -5,7 +5,7 @@ import type { TeamData } from '../sim/types.ts';
 import { esc } from './dom.ts';
 
 export const teamLabel = (id: string) => `${flagImg(id)}${esc(teamOf(id).name)}`;
-export const natBtn = (t: TeamData, id: string, cls = '') => `<button class="btn nat ${cls}" data-nav="${id}"><span>${flagImg(t.id)}${esc(t.name)}</span><small>${Math.round(strength(t))}</small></button>`;
+export const natBtn = (t: TeamData, id: string, cls = '') => `<button class="btn nat ${t.name.length > 12 ? 'long' : ''} ${cls}" data-nav="${id}"><span>${flagImg(t.id)}${esc(t.name)}</span><small>${Math.round(strength(t))}</small></button>`;
 
 /** zone は、リーグ戦で色の線を付ける上と下の数 */
 const tbl = (c: Comp, g: number, name: string, zone?: [number, number]) => {

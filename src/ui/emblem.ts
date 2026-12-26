@@ -1,8 +1,9 @@
+import { crestUrl, hasCrest } from '../data/crests.ts';
 import { flagUrl } from '../data/flags.ts';
 import { esc } from './dom.ts';
 
-/** 盾形のエンブレム。上に略称、下に旗 */
-export const emblem = (id: string, code: string) => `<svg class="emblem" viewBox="0 0 100 116" aria-hidden="true">
+/** 国は、上に略称、下に旗の盾。クラブはそれぞれのエンブレム */
+export const emblem = (id: string, code: string) => hasCrest(id) ? `<img class="emblem" src="${crestUrl(id)}" alt="">` : `<svg class="emblem" viewBox="0 0 100 116" aria-hidden="true">
   <defs><clipPath id="em-${id}"><path d="M14 35H86V62C86 82 68 96 50 104C32 96 14 82 14 62Z"/></clipPath></defs>
   <path d="M50 3L95 13V62C95 89 72 105 50 114C28 105 5 89 5 62V13Z" fill="#0b1638" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/>
   <text x="50" y="29" text-anchor="middle" font-size="18" font-weight="900" letter-spacing="1.5" fill="#fff">${esc(code)}</text>

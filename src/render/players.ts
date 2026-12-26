@@ -35,6 +35,7 @@ interface Pose {
   leg: [number, number]; knee: [number, number]; // 前に上げる角度・膝の曲げ
   arm: [number, number]; abd: [number, number]; elbow: [number, number];
   head: number;
+  out: [number, number]; // 足を外へ開く角度
 }
 interface Vis { face: number; ph: number; w: number; x: number; z: number; seen: boolean; /** ボールを見る首の向き */ look: number }
 
@@ -107,7 +108,7 @@ export class PlayersView {
       hip: 0.9 + Math.abs(Math.cos(v.ph)) * 0.05 * run + idle * 0.3, pitch: 0.04 + run * 0.24, roll: 0, twist: s * 0.22 * run,
       leg: [s * amp + run * 0.12, -s * amp + run * 0.12],
       knee: [0.08 + run * (0.35 + 0.95 * Math.max(0, Math.cos(v.ph))), 0.08 + run * (0.35 + 0.95 * Math.max(0, -Math.cos(v.ph)))],
-      arm: [-s * amp * 0.9, s * amp * 0.9], abd: [0.16 + run * 0.1, 0.16 + run * 0.1], elbow: [0.25 + run * 1.2, 0.25 + run * 1.2], head: 0,
+      arm: [-s * amp * 0.9, s * amp * 0.9], abd: [0.16 + run * 0.1, 0.16 + run * 0.1], elbow: [0.25 + run * 1.2, 0.25 + run * 1.2], head: 0, out: [0, 0],
     };
     if (!p) return o;
     const u = p.dur > 0 ? clamp(p.t / p.dur, 0, 1) : 0;
@@ -125,6 +126,20 @@ export class PlayersView {
         const e = Math.min(1, p.t / 0.1) * (p.t > p.dur - 0.2 ? (p.dur - p.t) / 0.2 : 1);
         o.hip = 0.9 - 0.68 * e; o.pitch = -0.75 * e; o.roll = 0.25 * e;
         o.leg = [0.55 * e, 1.35 * e]; o.knee = [1.7 * e, 0.05]; o.arm = [-0.9 * e, -0.3]; o.abd = [0.9 * e, 0.8 * e]; o.elbow = [0.2, 0.4];
+        break;
+      }
+      case 'feint': { // ボールの上を外へまたぎ、反対側へ抜ける
+        const f = Math.sin(clamp(p.t / 0.2, 0, 1) * Math.PI), g = Math.sin(clamp((p.t - 0.15) / 0.29, 0, 1) * Math.PI), d = p.diveZ < 0 ? -1 : 1, a = d > 0 ? 0 : 1;
+        o.hip = 0.88 - 0.1 * f - 0.05 * g; o.roll = d * (-0.3 * f + 0.34 * g); o.twist = d * 0.4 * f; o.pitch = 0.12 + 0.2 * g;
+        o.leg = [0.1, 0.1]; o.knee = [0.4, 0.4]; o.leg[a] = 0.75 * f - 0.6 * g; o.knee[a] = 0.45 + 0.4 * g; o.out[a] = 0.6 * f; o.leg[1 - a] = -0.25 * f + 0.7 * g; o.out[1 - a] = 0.25 * g;
+        o.arm = [0.3, 0.3]; o.abd = [0.9, 0.9]; o.elbow = [0.7, 0.7];
+        break;
+      }
+      case 'cut': { // 踏ん張って止まり、足の内側で引き戻す
+        const f = Math.sin(clamp(p.t / 0.26, 0, 1) * Math.PI), g = clamp((p.t - 0.17) / 0.2, 0, 1), d = p.diveZ < 0 ? -1 : 1, a = d > 0 ? 0 : 1;
+        o.hip = 0.9 - 0.18 * f; o.pitch = -0.16 * f + 0.28 * g; o.roll = d * 0.3 * f; o.twist = d * 0.5 * f;
+        o.leg = [0, 0]; o.knee = [0.5, 0.5]; o.leg[1 - a] = -0.35 * f - 0.3 * g; o.knee[1 - a] = 0.8 * f + 0.4; o.leg[a] = 0.85 * f + 0.3 * g; o.knee[a] = 0.35; o.out[a] = 0.3 * f;
+        o.arm = [0.4, -0.2]; o.abd = [1, 1]; o.elbow = [0.6, 0.6];
         break;
       }
       case 'volley': { // 体を横に倒し、足を水平に振り抜く
@@ -212,6 +227,9 @@ export class PlayersView {
       v.face = jumped ? face : v.face + angDiff(face, v.face) * (1 - Math.exp(-22 * dt));
       v.w += (sp - v.w) * (1 - Math.exp(-14 * dt));
       v.ph += dt * (3.4 + v.w * 1.32) * (v.w > 0.3 ? 1 : 0);
+      // ドリブル中は、球に触る瞬間と足の運びをそろえる
+      const ours = !!p && m.ball.owner === i && !m.ball.held && m.ball.head < 0 && p.st === 'run' && v.w > 0.6 && m.ball.drib !== undefined;
+      if (ours) v.ph += angDiff(m.ball.drib!, v.ph) * (1 - Math.exp(-14 * dt));
       v.seen = true;
       this.pos[i].set(x, y, z);
       this.blobs.setMatrixAt(i, L.makeScale(p?.st === 'slide' || p?.st === 'down' || p?.st === 'dive' || p?.st === 'dhead' || p?.st === 'over' ? 1.6 : 1.15, 1, 0.85).setPosition(x + 0.15, 0.025, z));
@@ -237,7 +255,7 @@ export class PlayersView {
         bone(i, u, A);
         node(C, A, 0, len(u, f), 0, -o.elbow[j], 0, 0); bone(i, f, C);
         node(A, C, 0, len(f, `hand${j}`), 0, 0, 0, 0); bone(i, `hand${j}`, A);
-        node(A, B, off('pelvis', t, 'x'), off('pelvis', t, 'y'), 0, -o.leg[j] - (p?.st === 'down' ? 0 : o.pitch), 0, s * 0.045);
+        node(A, B, off('pelvis', t, 'x'), off('pelvis', t, 'y'), 0, -o.leg[j] - (p?.st === 'down' ? 0 : o.pitch), 0, s * (0.045 + o.out[j]));
         bone(i, t, A);
         node(C, A, 0, len(t, h), 0, o.knee[j], 0, 0); bone(i, h, C);
         node(A, C, 0, len(h, `foot${j}`), 0, 0.05, 0, -s * 0.045); bone(i, `foot${j}`, A);

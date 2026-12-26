@@ -232,6 +232,14 @@ function carrier(m: Match, p: Player) {
       p.sprint = space > 5 || pr > 0.4;
     });
   }
+  // 抜き技：前から寄せてくる相手がいれば、ときどき空いている側へかわす
+  if (!gk && (p.trickCool ?? 0) <= 0 && hyp(p.vx, p.vz) > 3 && m.rng.next() < 0.1 + 0.25 * (m.attr(p, 'pas') + m.attr(p, 'spd')) / 2) {
+    const [q, D] = m.nearest(o, p.x, p.z);
+    if (q && D > 0.9 && D < 2.4 && !m.isGK(q) && (q.x - p.x) * cos(p.face) + (q.z - p.z) * sin(p.face) > 0.4 * D) {
+      const at = (s: number) => p.face + s * 1.15, open = (s: number) => m.nearest(o, p.x + cos(at(s)) * 4, p.z + sin(at(s)) * 4)[1] - (Math.abs(p.z + sin(at(s)) * 4) > HW - 1 ? 9 : 0), s = open(1) > open(-1) ? 1 : -1;
+      opt(0.34 + (bx > 0 ? 0.12 : -0.15), () => { m.trick(p, at(s)); });
+    }
+  }
   // パス
   const v0 = value(m, t, p.x, p.z), line = m.offsideLine(t), tc = m.teams[t].tactics, quick = tc.style === 'counter' && m.possT < 7;
   for (const q of m.mates(t)) {

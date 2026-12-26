@@ -33,6 +33,9 @@ export const DRILLS: DrillDef[] = [
   { id: 'head', name: 'ヘディングダッシュ', goal: 3, ball: 8, on: [{ id: 8, x: -14, z: 0 }],
     how: key('走りながらD。頭で弾ませて、ふつうのドリブルより速く走れる。もう一度Dで足元へ', '走りながらLB。頭で弾ませて、ふつうのドリブルより速く走れる。もう一度LBで足元へ', '左で走りながら、右半分を下へはじく。頭で弾ませて速く走れる。もう一度下で足元へ', '走りながら、「ダッシュ」を押したまま上へはじく。頭で弾ませて速く走れる。もう一度で足元へ'),
     check: (d) => (d.m.heading(d.m.p[8]) && d.m.ball.headT > 1.5 ? 'ok' : d.m.phase === 'dead' ? 'ng' : null) },
+  { id: 'feint', name: '抜き技', goal: 3, ball: 8, on: [{ id: 8, x: -12, z: 0 }, { id: 14, x: 5, z: 0 }],
+    how: key('相手に向かって走り、2歩くらい手前で上か下（逆もOK）の矢印に切り替える。引っかかると相手がよろける', '相手に向かって走り、2歩くらい手前でスティックを急に横か逆へ倒す。引っかかると相手がよろける', '相手に向かって走り、2歩くらい手前で左の指をさっと横か逆へはじく。引っかかると相手がよろける', '相手に向かって走り、2歩くらい手前で左の指をさっと横か逆へはじく。引っかかると相手がよろける'),
+    check: (d) => { const p = d.m.p[8], o = d.m.owner(); return (p.st === 'feint' || p.st === 'cut') && d.m.p[14].st === 'stagger' ? 'ok' : (o && o.team === 1) || d.m.phase !== 'play' || p.x > d.m.p[14].x + 6 ? 'ng' : null; } },
   { id: 'shoot', name: 'シュート', goal: 3, ball: 10, on: [{ id: 10, x: 28, z: 6 }, { id: 11, x: HL - 1.5, z: 0 }],
     how: key('GKの手前でX。長押しで強く、上下の矢印で狙う。近づきすぎるとGKに止められる', 'GKの手前でX。長押しで強く、スティックの上下で狙う', 'GKの手前で右半分を長押しし、離して打つ。左の上下で狙う', 'GKの手前で「シュート」。押したまま横へはじくと強く、下は巻くシュート、上はループ。左の上下で狙う'),
     check: (d) => (d.m.phase === 'goal' && d.m.teams[0].stats.goals > d.goals0 ? 'ok' : d.keeperHas() || d.m.phase === 'dead' ? 'ng' : null) },
@@ -122,6 +125,6 @@ export class Drill {
     this.last = r;
     if (r === 'ok') { this.count++; if (this.def.goal && this.count >= this.def.goal) { this.clear = true; return; } }
     if (this.def.id === 'run') this.nextMark();
-    else if (r === 'ng' || m.phase === 'goal' || this.def.id === 'through' || this.def.id === 'defend' || this.def.id === 'long' || this.def.id === 'head') this.wait = m.phase === 'goal' ? 2 : 1.1;
+    else if (r === 'ng' || m.phase === 'goal' || this.def.id === 'through' || this.def.id === 'defend' || this.def.id === 'long' || this.def.id === 'head' || this.def.id === 'feint') this.wait = m.phase === 'goal' ? 2 : 1.1;
   }
 }

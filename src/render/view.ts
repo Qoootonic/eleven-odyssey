@@ -24,8 +24,8 @@ function trailTex() {
   for (const [y, h, x] of [[2, 5, 40], [12, 8, 0], [25, 5, 30]]) { g.beginPath(); g.moveTo(x, y + h / 2); g.lineTo(128, y); g.lineTo(128, y + h); g.fill(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-/** 選手の大きさの設定ごとの、カメラの寄り具合。最初の版と比べて小さい順に約1.2倍・1.45倍・1.75倍 */
-const NEAR = { small: 0.36, mid: 0.62, big: 0.86 };
+/** 選手の大きさの設定（1〜10）から、カメラの寄り具合を出す。一番引いた時と比べて1は約1.2倍、5は1.75倍、10は約2.6倍 */
+export const nearOf = (n: number) => 2 - 2 / (1.75 * (n < 5 ? 1.1 : 1.08) ** (n - 5));
 export class View {
   gl: THREE.WebGLRenderer;
   scene = new THREE.Scene();
@@ -221,24 +221,24 @@ export class View {
     const hitNet = m.phase === 'goal' && !sc && Math.abs(bx) > HL - 3; // 入った瞬間は、ゴールに寄ってネットの揺れを見せる
     const lead = m.phase === 'play' ? clamp(b.vx * 0.18, -4, 4) + m.dir[m.poss] * 2 : 0;
     // 近いカメラほど映る範囲が狭いので、手前と奥への動きに大きめについていく
-    const near = this.attract ? 0 : NEAR[settings.cam] ?? NEAR.mid;
+    const near = this.attract ? 0 : nearOf(settings.cam);
     let tx = sc ? sc.x : clamp(bx + lead, -HL + 13 - near * 7, HL - 13 + near * 7), tz = sc ? sc.z : clamp(bz * (0.7 + near * 0.4) - 1, -HW, 21 + near * 14);
     if (hitNet) { tx = Math.sign(bx) * (HL - 3); tz = bz * 0.6 + 0.5; }
     // セットプレーではキッカーとゴール前を一緒に映す
     const r = m.phase === 'ready' ? m.restart : null, gx = r ? HL * m.dir[r.team] : 0;
     const wide = !!r && (r.type === 'corner' || (r.type === 'freekick' && Math.abs(gx - r.x) < 36));
     if (wide) { tx = clamp((bx + gx) / 2, -HL + 12, HL - 12); tz = bz * 0.42 + 1; }
-    const k = cut || m.noClock && !m.noOffside ? 1 : 1 - Math.exp(-(sc ? 3 : hitNet ? 5 : 4.2) * dt);
+    const k = cut || m.noClock && !m.noOffside ? 1 : 1 - Math.exp(-(sc ? 3 : hitNet ? 5 : 4.2 + Math.max(0, near - 0.86) * 8) * dt);
     this.look.x += (tx - this.look.x) * k; this.look.z += (tz - this.look.z) * k;
     const me = m.solo[0] >= 0 && m.phase === 'play' && !m.p[m.solo[0]].off ? m.p[m.solo[0]] : null;
     if (me) { tx += clamp((me.x - bx) * 0.3, -9, 9); tz += clamp((me.z - bz) * 0.2, -4, 4); }
     const pk = m.noClock && !m.noOffside; // PK戦はゴール前に寄る
     if (pk) { tx = HL - 9; tz = 0; }
-    this.zoom += ((pk ? 0.5 : hitNet ? 1.15 : sc ? 1 : charge ? Math.max(0.55, near + 0.15) : wide ? -0.32 + near * 0.4 : me ? near - 0.18 : near) - this.zoom) * (cut ? 1 : 1 - Math.exp(-(hitNet ? 4.5 : 2.5) * dt));
+    this.zoom += ((pk ? 0.5 : hitNet ? 1.15 : sc ? Math.max(1, near) : charge ? Math.min(1.3, Math.max(0.55, near + 0.15)) : wide ? -0.32 + near * 0.4 : me ? near - 0.18 : near) - this.zoom) * (cut ? 1 : 1 - Math.exp(-(hitNet ? 4.5 : 2.5) * dt));
     const h = 24 - this.zoom * 12, dist = 34 - this.zoom * 17;
     const sway = this.attract ? Math.sin(this.time * 0.12) * 14 : 0;
     // 奥のサイドではほんの少し視線を上げ、スタンドも画面に入れる
-    const up = 0.8 + clamp((-this.look.z - 6) / 18, 0, 1) * 4.5 * (1 - this.zoom);
+    const up = 0.8 + clamp((-this.look.z - 6) / 18, 0, 1) * 4.5 * Math.max(0, 1 - this.zoom);
     const w = this.wide * this.wide * (3 - 2 * this.wide), mix = (a: number, c: number) => a + (c - a) * w;
     this.cam.position.set(mix(this.look.x + sway, Math.sin(this.time * 0.2) * 9), mix(h, 31), mix(this.look.z + dist, 82));
     this.cam.lookAt(mix(this.look.x, 0), mix(up, 5), mix(this.look.z, -22));

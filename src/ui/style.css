@@ -292,6 +292,8 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 .replay > * { position: absolute; line-height: clamp(26px, 8cqh, 70px); white-space: nowrap; } .replay b { bottom: 100%; left: max(20px, var(--sl)); font-style: italic; font-size: clamp(17px, 2.6cqw, 28px); color: var(--sun); letter-spacing: .06em; }
 .replay strong { bottom: 100%; left: 50%; translate: -50% 0; font-size: clamp(16px, 2.2cqw, 25px); } .replay span { top: 100%; left: max(20px, var(--sl)); font-size: clamp(14px, 1.7cqw, 20px); } .replay small { top: 100%; right: max(20px, var(--sr)); font-size: 13px; }
 
+.replay .rep-end { position: absolute; bottom: calc(100% + 1px); right: max(16px, var(--sr)); height: clamp(24px, 7.4cqh, 64px); padding: 0 16px; border: 0; background: var(--sun); color: #0a1530; font: inherit; font-size: clamp(14px, 1.8cqw, 20px); line-height: 1; pointer-events: auto; cursor: pointer; }
+
 /* 監督モード */
 #coach { position: absolute; left: max(16px, var(--sl)); right: max(16px, var(--sr)); bottom: max(12px, var(--sb)); display: flex; justify-content: space-between; pointer-events: none; } #coach.off { display: none; }
 #coach .row { gap: 8px 12px; flex-wrap: nowrap; } #coach .btn { pointer-events: auto; min-width: 0; padding: 5px 14px; white-space: nowrap; font-size: 15px; } #coach .btn.on:not(:hover) { background: #2f7de0; color: #fff; }

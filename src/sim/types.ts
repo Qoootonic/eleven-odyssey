@@ -88,7 +88,9 @@ export interface Kick {
 }
 
 /** run=自由に動ける。それ以外は動作中 */
-export type PState = 'run' | 'kick' | 'slide' | 'stagger' | 'down' | 'dive' | 'jump' | 'celebrate' | 'dejected' | Air;
+export type PState = 'run' | 'kick' | 'slide' | 'stagger' | 'down' | 'dive' | 'jump' | 'celebrate' | 'dejected' | Air | Trick;
+/** 抜き技：またぎ（横へ）、切り返し（後ろへ） */
+export type Trick = 'feint' | 'cut';
 /** 浮き球に直接合わせるシュート：ボレー、ダイビングヘッド、オーバーヘッド */
 export type Air = 'volley' | 'dhead' | 'over';
 
@@ -128,6 +130,9 @@ export interface Player {
   air?: { t: number; c: number } | null;
   /** 合わせるかを最後に考えたキック番号 */
   airTry?: number;
+  /** 抜き技の後に進む向きと、次に出せるまでの残り秒数 */
+  trickA?: number;
+  trickCool?: number;
 }
 
 export interface Ball {
@@ -144,6 +149,8 @@ export interface Ball {
   /** 頭で弾ませながら運んでいる選手（いなければ -1）と、始めてからの秒数 */
   head: number;
   headT: number;
+  /** ドリブルの歩調（足の運びと同じ周期の角度） */
+  drib?: number;
   /** 転がりの減速。天候で変わる */
   roll: number;
   /** 必殺シュートの種類。普通の球は 0 */
@@ -179,6 +186,7 @@ export type MatchEvent =
   | { type: 'kick'; power: number }
   | { type: 'goal'; team: TeamId; name: string; own: boolean; air?: Air }
   | { type: 'air'; kind: Air; team: TeamId; name: string }
+  | { type: 'trick'; kind: Trick; team: TeamId; ok: boolean }
   | { type: 'post' }
   | { type: 'super'; team: TeamId; name: string; move: number }
   | { type: 'save'; name: string }

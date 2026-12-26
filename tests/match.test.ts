@@ -366,3 +366,34 @@ describe('浮き球に合わせるシュート', () => {
     for (let s = 1; s <= 20; s++) { expect(feed(s, 1, { press: false }).seen).toEqual([]); expect(feed(s, 1.9, { back: true, press: false }).seen).toEqual([]); expect(feed(s, 1.95, {}).seen).not.toContain('over'); }
   });
 });
+
+describe('ドリブルと抜き技', () => {
+  /** 操作する選手を右へ走らせ、gap m 手前まで来た相手の前で turn 度だけスティックを切る */
+  const go = (seed: number, turn: number, o: { gap?: number; slow?: boolean; shoot?: boolean } = {}) => {
+    const m = new Match({ teams: [TEAMS[0], TEAMS[1]], halfMinutes: 5, humans: [true, false], seed }), p = m.p[8], q = m.p[14], b = m.ball;
+    open(m); m.noClock = true; for (const x of m.p) if (x !== p && x !== q) x.off = true;
+    p.x = p.ox = -10; p.z = p.oz = 0; p.face = 0; p.grace = 9; q.x = q.ox = 30; q.z = q.oz = 25;
+    b.owner = p.id; b.x = -9.4; b.z = 0; m.poss = 0; m.ctrl[0].cur = p.id;
+    const run = (a: number, n: number, x: Partial<Pad> = {}) => { for (let i = 0; i < n; i++) m.step([pad({ mx: Math.cos(a), mz: Math.sin(a), ...x }), null]); };
+    run(0, 40); q.x = q.ox = p.x + (o.gap ?? 1.7); q.z = q.oz = p.z; q.vx = q.vz = 0; m.setState(q, 'run', 0); m.events.length = 0;
+    const a = (turn * Math.PI) / 180; if (o.slow) for (let i = 1; i <= 40; i++) run((a * i) / 40, 1); else run(a, 1, { shoot: o.shoot });
+    const e = m.events.find((x) => x.type === 'trick'); const st = p.st, hit = q.st === 'stagger'; run(a, 30);
+    return { e, st, hit, m, p };
+  };
+  it('近くの相手の前で急に横へ倒すとまたぎ、逆へ倒すと切り返し。倒した向きへ抜ける', () => {
+    for (const [turn, kind] of [[80, 'feint'], [-80, 'feint'], [180, 'cut']] as const) {
+      let ok = 0;
+      for (let s = 1; s <= 40; s++) { const r = go(s, turn); expect(r.st).toBe(kind); expect(r.e && r.e.type === 'trick' && r.e.ok).toBe(r.hit); if (r.hit) { ok++; expect(r.m.ball.owner).toBe(8); expect(turn === 180 ? -r.p.vx : r.p.vz * Math.sign(turn)).toBeGreaterThan(3); } }
+      expect(ok).toBeGreaterThan(10); expect(ok).toBeLessThan(34);
+    }
+  });
+  it('相手が遠い時、ゆっくり曲がる時、シュートを狙っている時は出ない', () => {
+    for (let s = 1; s <= 10; s++) { expect(go(s, 90, { gap: 6 }).e).toBeUndefined(); expect(go(s, 90, { slow: true, gap: 2.8 }).e).toBeUndefined(); }
+    const m = go(1, 0).m, p = m.p[8]; p.trickCool = 0; m.setState(p, 'run', 0); m.p[14].x = p.x + 1.7; m.p[14].z = p.z; m.setState(m.p[14], 'run', 0); m.events.length = 0;
+    m.step([pad({ mx: 1, shoot: true }), null]); m.step([pad({ mz: 1, shoot: true }), null]); expect(m.events.some((e) => e.type === 'trick')).toBe(false);
+  });
+  it('球は足元から離れすぎず、ダッシュの方が前へ転がる', () => {
+    const far = (dash: boolean) => { const { m, p } = go(1, 0, { gap: 30 }); let mx = 0, mn = 9; for (let i = 0; i < 120; i++) { m.step([pad({ mx: 1, dash }), null]); if (i > 30) { const d = Math.hypot(m.ball.x - p.x, m.ball.z - p.z); mx = Math.max(mx, d); mn = Math.min(mn, d); } } expect(m.ball.owner).toBe(8); return [mn, mx]; };
+    const a = far(false), b = far(true); expect(a[0]).toBeGreaterThan(0.3); expect(b[1]).toBeGreaterThan(a[1] + 0.2); expect(b[1]).toBeLessThan(1.5); expect(b[1] - b[0]).toBeGreaterThan(0.3);
+  });
+});

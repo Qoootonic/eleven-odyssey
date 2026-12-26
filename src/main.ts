@@ -605,6 +605,12 @@ let editing = false;
 function choice<T extends string>(h: Record<string, () => void>, id: string, label: string, now: T, opts: [T, string][], set: (v: T) => void) {
   return `<div class="row"><span class="lab">${label}</span>${opts.map(([v, n]) => { h[`${id}-${v}`] = () => set(v); return `<button class="btn ${v === now ? 'on' : ''}" data-nav="${id}-${v}"><span>${n}</span></button>`; }).join('')}</div>`;
 }
+/** 選手の大きさ。1〜10で、5がふつう */
+function camRow(h: Record<string, () => void>, redo: () => void) {
+  const set = (d: number) => () => { settings.cam = Math.min(10, Math.max(1, settings.cam + d)); redo(); };
+  h['cam-'] = set(-1); h['cam+'] = set(1);
+  return `<div class="row vol cam"><span class="lab">選手の大きさ</span><button class="btn" data-nav="cam-"><span>－</span></button><i style="--v:${settings.cam * 10}%"></i><b>${settings.cam}</b><button class="btn" data-nav="cam+"><span>＋</span></button>${settings.cam === 5 ? '<span style="margin-left:12px">ふつう</span>' : ''}</div>`;
+}
 let cfgTab: 'play' | 'ctrl' | 'view' = 'ctrl';
 function config(back: () => void) {
   const h: Record<string, () => void> = { back, 't-play': () => { cfgTab = 'play'; config(back); }, 't-ctrl': () => { cfgTab = 'ctrl'; config(back); }, 't-view': () => { cfgTab = 'view'; config(back); }, keys: () => keys(() => config(back)), edit: () => editPad(() => config(back)), sound: () => sounds(() => config(back)) };
@@ -621,7 +627,7 @@ function config(back: () => void) {
     `<div class="row"><button class="btn" data-nav="edit" ${settings.touch === 'puni' ? 'disabled' : ''}><span>大きさ・位置・濃さを調整</span></button><button class="btn" data-nav="keys"><span>キーとパッドの割り当て</span></button></div>`,
   ] : [
     choice(h, 'q', '画質', settings.quality, [['auto', '自動'], ['low', '軽い'], ['mid', '標準'], ['high', 'きれい']], (v) => { settings.quality = v; quality.apply(); redo(); }),
-    choice(h, 'cam', '選手の大きさ', settings.cam, [['small', '小さい'], ['mid', 'ふつう'], ['big', '大きい']], (v) => { settings.cam = v; redo(); }),
+    camRow(h, redo),
     choice(h, 'radar', '全体マップ', settings.radar, [['off', 'なし'], ['small', '小さく'], ['big', '大きく']], (v) => { settings.radar = v; redo(); }),
     '<p>動きが重いときは、画質を「軽い」にしてください。試合の速さは変わりません。</p>',
   ];

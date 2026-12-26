@@ -3,7 +3,7 @@ import { BOX_D, BOX_HW, CHARGE_TIME, CIRCLE, DT, GOAL_H, GOAL_HW, HL, HW, MAX_SU
 import { newBall, predict, stepBall, type PathPt } from './ball.ts';
 import { fitness, FORMATIONS, reassign, type Slot } from './formations.ts';
 import { DEFAULT_TACTICS, emptyPad } from './types.ts';
-import type { Air, Ball, Btn, GoalRec, Kick, KickKind, MatchEvent, Pad, Phase, Player, PlayerData, PStat, Restart, Stats, Tactics, TeamData, TeamId, Weather } from './types.ts';
+import type { Air, Trick, Ball, Btn, GoalRec, Kick, KickKind, MatchEvent, Pad, Phase, Player, PlayerData, PStat, Restart, Stats, Tactics, TeamData, TeamId, Weather } from './types.ts';
 import { angDiff, clamp, hyp, lerp, Rng } from './util.ts';
 import { aiTeam, aiRestart, anchor, laneSafety, aiSubs } from './ai.ts';
 import { performKick, pickTarget } from './kick.ts';
@@ -19,6 +19,7 @@ export const SUPERS = ['流星ストライク', '落花ドライブ', '雷光バ
 /** 浮き球に合わせるシュートの名前 */
 export const AIRS: Record<Air, string> = { volley: 'ボレーシュート', dhead: 'ダイビングヘッド', over: 'オーバーヘッド' };
 const AIR_LEN: Record<Air, number> = { volley: 0.75, dhead: 1.15, over: 1.25 }, AIR_HIT = 0.2;
+const TRICK_LEN: Record<Trick, number> = { feint: 0.44, cut: 0.4 }, FAKE = 0.17;
 export const superOf = (p: { no: number; name: string }) => ((p.no * 3 + p.name.length) % 4) + 1;
 
 /** CPUの強さ */
@@ -57,6 +58,9 @@ export interface Ctrl {
   headWait: number;
   /** 必殺ボタンを押した後、打てる体勢になるのを待つ残り秒数 */
   supWait?: number;
+  /** 最近0.2秒にスティックを倒していた向きと、倒していない秒数 */
+  dirs?: number[];
+  rest?: number;
   headCool: number;
   idle: number;
 }
@@ -397,6 +401,8 @@ export class Match {
     const heading = this.heading(p);
     if (pad.head && !prev.head) { if (heading) this.dropHead(); else c.headWait = 1; }
     if (own === p && c.headWait > 0 && this.phase === 'play') this.startHead(p);
+    const from = this.flick(c, pad);
+    if (from !== null && own === p && !this.heading(p) && !c.charge && !c.buf && this.phase === 'play' && this.trick(p, atan2(pad.mz, pad.mx), from)) return;
     // 必殺ボタン：押すだけで、GKから遠い側を自動で狙う
     c.supWait = pad.sup ? 0.5 : (c.supWait ?? 0) - DT;
     if (own === p && c.supWait > 0 && this.free(p) && this.canSuper(p)) {
@@ -478,6 +484,41 @@ export class Match {
     }
   }
   heading(p: Player) { return this.ball.head === p.id && this.ball.owner === p.id; }
+  /** スティックを、0.2秒前までの向きから急に横や逆へ倒したら、前の向きを返す。指をいったん離してはじいた時も数える */
+  flick(c: Ctrl, pad: Pad): number | null {
+    const h = c.dirs ??= [];
+    if (hyp(pad.mx, pad.mz) < 0.6) { if ((c.rest = (c.rest ?? 0) + DT) > 0.25) h.length = 0; return null; }
+    const a = atan2(pad.mz, pad.mx), hit = h.length > 0 && Math.abs(angDiff(a, h[0])) > 0.9 ? h[0] : null;
+    c.rest = 0;
+    if (hit !== null) h.length = 0;
+    h.push(a);
+    if (h.length > 12) h.shift();
+    return hit;
+  }
+  /** 抜き技。a は進みたい向き、from はそれまでの向き。近くに相手がいない時は出ない（ふつうに曲がる） */
+  trick(p: Player, a: number, from = p.face) {
+    const b = this.ball, turn = angDiff(a, from), v = hyp(p.vx, p.vz);
+    if ((p.trickCool ?? 0) > 0 || this.isGK(p) || !this.free(p) || b.held || v < 2.5 || Math.abs(turn) < 0.85) return false;
+    // 速くすれ違う時ほど、少し手前から間に合うように見る
+    const gap = (q: Player) => { const d = hyp(q.x - p.x, q.z - p.z) || 1; return d - 0.1 * Math.max(0, ((p.vx - q.vx) * (q.x - p.x) + (p.vz - q.vz) * (q.z - p.z)) / d - 5); };
+    const near = this.p.filter((q) => q.team !== p.team && !q.off && !this.isGK(q) && (q.st === 'run' || (q.st === 'slide' && !q.slid)) && gap(q) < 3 && (q.x - p.x) * cos(p.face) + (q.z - p.z) * sin(p.face) > -0.5);
+    if (!near.length) return false;
+    const kind: Trick = Math.abs(turn) > 2.1 ? 'cut' : 'feint', keep = (this.attr(p, 'pas') + this.attr(p, 'spd')) / 2;
+    this.setState(p, kind, TRICK_LEN[kind]);
+    p.trickA = a; p.trickCool = 1.5; p.diveZ = turn < 0 ? -1 : 1; p.grace = 0.12;
+    p.stamina = Math.max(0.1, p.stamina - 0.008);
+    let ok = false;
+    for (const q of near) {
+      const d = gap(q), at = d < 0.8 ? -0.2 : d < 2.3 ? 0.15 : -0.25; // 早すぎても近すぎても、かかりにくい
+      const rate = q.st === 'slide' ? 0.75 : 0.36 + at + 0.45 * (keep - this.attr(q, 'def')) - (this.isHuman(q) ? 0.12 : 0);
+      if (this.rng.next() >= clamp(rate, 0.08, 0.85)) continue;
+      ok = true;
+      if (q.st === 'slide') q.slid = true; else this.setState(q, 'stagger', 0.5);
+    }
+    if (ok) p.grace = 0.55;
+    this.events.push({ type: 'trick', kind, team: p.team, ok });
+    return true;
+  }
   startHead(p: Player) {
     const b = this.ball, c = this.ctrl[p.team];
     if (this.isGK(p) || !this.free(p) || c.headCool > 0 || this.heading(p)) return;
@@ -550,7 +591,7 @@ export class Match {
     const b = this.ball;
     for (const p of this.p) {
       if (p.off) continue;
-      p.t += DT; p.cool -= DT; p.grace -= DT; p.run -= DT;
+      p.t += DT; p.cool -= DT; p.grace -= DT; p.trickCool = Math.max(0, (p.trickCool ?? 0) - DT); p.run -= DT;
       const has = b.owner === p.id;
       if (p.st !== 'run' && p.t >= p.dur && p.st !== 'celebrate' && p.st !== 'dejected') this.setState(p, 'run', 0);
       if (p.kick) {
@@ -571,6 +612,10 @@ export class Match {
         if (d < 1.6) v = Math.min(v, d * 5);
         if (d > 0.06 && !locked) { wx = (dx / d) * v; wz = (dz / d) * v; }
         if (has && p.sprint) acc = heads ? 13 : 21;
+      } else if (p.st === 'feint' || p.st === 'cut') { // 一度だましてから、行きたい向きへ飛び出す
+        const a = p.trickA ?? p.face, go = p.t >= FAKE, v = go ? this.maxSpeed(p, true) * 1.04 : p.st === 'cut' ? 0 : 4;
+        wx = cos(go ? a : p.face) * v; wz = sin(go ? a : p.face) * v; acc = go ? 42 : 34;
+        if (go) p.face += clamp(angDiff(a, p.face), -20 * DT, 20 * DT);
       } else if (p.st === 'slide') { acc = p.t < 0.42 ? 3 : 26; }
       else if (p.st === 'dive') acc = p.t < 0.45 ? 1 : 22;
       else if (p.st === 'volley' || p.st === 'dhead' || p.st === 'over') acc = p.t < AIR_HIT ? 1 : p.st === 'dhead' && p.t < 0.5 ? 6 : 14;
@@ -643,11 +688,16 @@ export class Match {
         b.x = o.x + fx * 0.38; b.z = o.z + fz * 0.38; b.y = 1.05 + o.y; b.vx = b.vy = b.vz = 0;
         return;
       }
-      const dist = sp > 7 ? 0.95 + 0.42 * sin(this.tick * 0.21) : 0.62 + 0.1 * sin(this.tick * 0.3);
-      const k = 1 - exp(-20 * DT);
+      // 足が前へ出た時に押し出し、転がった球に追いつく。小走りは1歩ごと、ダッシュは2歩ごとに触る
+      b.drib = ((b.drib ?? 0) + (sp > 0.3 ? (3.4 + sp * 1.32) * DT : 0)) % (Math.PI * 2);
+      const cyc = (off: number, len: number) => { const u = (b.drib! + Math.PI * 2 - off) % len / len; return 4 * u * (1 - u); };
+      const trick = o.st === 'feint' || o.st === 'cut', fast = trick ? 0 : clamp((sp - 5.8) / 1.8, 0, 1);
+      const dist = trick ? 0.5 : lerp(0.42 + (sp > 0.3 ? 0.3 * cyc(Math.PI / 2, Math.PI) : 0.12), 0.5 + 0.72 * cyc(Math.PI * 1.5, Math.PI * 2), fast);
+      const side = trick || sp < 0.3 ? 0 : 0.1 * lerp(-sin(b.drib), 1, fast); // 触る足の側へ少し寄る
+      const k = 1 - exp(-24 * DT);
       b.vx = o.vx; b.vz = o.vz; b.vy = 0;
-      b.x += o.vx * DT + (o.x + fx * dist - b.x) * k;
-      b.z += o.vz * DT + (o.z + fz * dist - b.z) * k;
+      b.x += o.vx * DT + (o.x + fx * dist - fz * side - b.x) * k;
+      b.z += o.vz * DT + (o.z + fz * dist + fx * side - b.z) * k;
       b.y *= 0.8;
     } else if (stepBall(b, DT)) {
       this.events.push({ type: 'post' });
@@ -718,6 +768,7 @@ export class Match {
       rate *= human ? (push ? 2 : 1.25) : ts.skill.steal;
       if (this.isHuman(c)) rate *= 0.85;
       if (this.heading(c)) rate *= 0.6; // 高い所にある球は取りにくい
+      if (c.st === 'feint' || c.st === 'cut') rate *= 1.6; // 読まれた抜き技は取られやすい
       if (gk) rate = 6;
       if (this.rng.next() < rate * DT) {
         this.setState(c, 'stagger', 0.38);

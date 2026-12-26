@@ -1,11 +1,11 @@
 import { freeze, thaw, type Match } from '../sim/match.ts';
-import type { Phase, Player as SimPlayer } from '../sim/types.ts';
+import type { MatchEvent, Phase, Player as SimPlayer } from '../sim/types.ts';
 
 /** リプレイ用の録画。描画に使う値だけを1秒30コマで残す */
 const P = 10, HEAD = 8, SIZE = HEAD + 22 * P, HZ = 30, KEEP = HZ * 9;
 const ST: SimPlayer['st'][] = ['run', 'kick', 'slide', 'stagger', 'down', 'jump', 'dive', 'celebrate', 'dejected'];
 const PH: Phase[] = ['play', 'dead', 'ready', 'goal', 'halftime', 'fulltime'];
-export interface Clip { m: Match; f: Float32Array[]; /** ゴールなどの瞬間のコマ */ at: number; goal: boolean; title: string; note: string }
+export interface Clip { m: Match; f: Float32Array[]; /** ゴールなどの瞬間のコマ */ at: number; goal: boolean; title: string; note: string; /** 再生中に鳴らす音と、そのコマ */ /** 決まる瞬間までの見出し */ pre?: { title: string; note: string }; ev?: { at: number; e: MatchEvent }[] }
 
 export class Recorder {
   private buf: Float32Array[] = [];
@@ -44,10 +44,17 @@ export class ReplayPlayer {
   private i: number;
   constructor(clip: Clip, cam: number, before = 3) {
     this.clip = clip; this.cam = cam;
-    this.i = Math.max(0, clip.at - before * HZ);
+    this.i = this.from = Math.max(0, clip.at - before * HZ);
     this.apply();
   }
   get done() { return this.i >= this.clip.f.length - 1.01; }
+  private from = -1;
+  /** 前に呼んでから今までに鳴らす音 */
+  heard(): MatchEvent[] {
+    const l = (this.clip.ev ?? []).filter((q) => q.at > this.from && q.at <= this.i).map((q) => q.e);
+    this.from = this.i;
+    return l;
+  }
   /** 進めて、画面の中で経った時間を返す */
   step(dt: number) {
     const left = this.clip.at / HZ - this.i / HZ, s = left < 0.8 && left > -0.25 ? 0.42 : 1, d = dt * s;
@@ -58,7 +65,7 @@ export class ReplayPlayer {
   private apply() {
     const { f, m } = this.clip, n = Math.max(0, Math.floor(this.i)), a = f[n], b = f[Math.min(f.length - 1, n + 1)], q = m.ball;
     this.k = this.i - n;
-    [q.ox, q.oy, q.oz] = [a[0], a[1], a[2]]; [q.x, q.y, q.z] = [b[0], b[1], b[2]];
+    [q.ox, q.oy, q.oz] = [a[0], a[1], a[2]]; [q.x, q.y, q.z] = [b[0], b[1], b[2]]; [q.vx, q.vy, q.vz] = [(b[0] - a[0]) * HZ, (b[1] - a[1]) * HZ, (b[2] - a[2]) * HZ];
     q.owner = b[3]; q.held = !!b[4]; q.head = b[5]; q.headT = b[6]; m.phase = PH[b[7]];
     m.p.forEach((p, j) => {
       const o = HEAD + j * P;

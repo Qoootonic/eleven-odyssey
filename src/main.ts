@@ -15,6 +15,7 @@ import { clubNew, clubScreen, readyClub, type ClubDeps } from './ui/club.ts';
 import { careerBody, careerNew, type CareerDeps } from './ui/career.ts';
 import { editScreen } from './ui/edit.ts';
 import { Recorder, ReplayPlayer, type Clip } from './render/replay.ts';
+import { SceneMaker, timeline } from './modes/scene.ts';
 import { TIMES, WEATHERS } from './render/sky.ts';
 import { addHistory, addRecord, commit, compOf, exportText, importText, loadSlot, readSlot, save, writeSlot, type CompId, type DayTime, type Mid, type Mode, type Tie } from './save.ts';
 import { bracketHtml, compRank, fixturesHtml, natBtn, rankHtml, tablesHtml, teamLabel } from './ui/comp.ts';
@@ -432,20 +433,13 @@ const careerDeps: CareerDeps = { ui, choice, pickTeam, nations: WORLD, done: () 
 function clubRound(f: Fixture, goals: Goal[], on: number[]) { const q = save.club!; addGoals(q, goals); afterRound(q, f, on); }
 const clubDeps: ClubDeps = {
   ui, choice, ask, title,
-  go: () => { const c = save.club!, f = nextFor(c.comp)!, foe = f.h === c.comp.me ? f.a : f.h; game = { ...plain(), comp: 'club', fx: f.id }; pick.pk = false; pick.home = ALL.indexOf(teamOf(c.comp.me)); pick.away = ALL.indexOf(teamOf(foe)); pick.venue = (f.h === c.comp.me ? c.at : c.world ? f.id : kno(foe)) % VENUES.length; pick.grass = VENUES[pick.venue].grass; view.setVenue(pick.venue, pick.grass); rollSky(c.comp.seed + f.id); setup(); },
-  auto: () => ask('この試合を結果だけで済ませますか？', '試合はせず、チームの強さをもとに結果を決めます。', '結果を見る', () => { if (save.mid?.comp === 'club') save.mid = null; clubAuto(); }, () => comp('club')),
+  go: () => { const c = save.club!, f = nextFor(c.comp)!; game = { ...plain(), comp: 'club', fx: f.id }; atMatch('club', f); view.setVenue(pick.venue, pick.grass); setup(); },
+  auto: () => askAuto('club', () => comp('club')),
   board: () => teamBoard(ALL.indexOf(teamOf(myId(save.club!))), () => { readyClub(save.club); commit(); comp('club'); }),
   rest: () => { toMyMatch(save.club!.comp); commit(); comp('club'); },
   next: () => { if (save.mid?.comp === 'club') save.mid = null; return nextTerm(save.club!); },
   quit: () => { if (save.mid?.comp === 'club') save.mid = null; save.club = null; readyClub(null); commit(); comp('club'); },
 };
-/** 結果だけの試合 */
-function clubAuto() {
-  const q = save.club!, c = q.comp, f = nextFor(c)!, on = teamOf(c.me).lineup, { r, goals } = playAuto(c, f), home = f.h === c.me, g: [number, number] = home ? r.g : [r.g[1], r.g[0]], foe = teamOf(home ? f.a : f.h);
-  step(c); clubRound(f, goals, on); commit();
-  const w = r.pk ? (home ? r.pk[0] > r.pk[1] : r.pk[1] > r.pk[0]) : g[0] > g[1], l = (id: string) => goals.filter((x) => x.team === id).map((x) => esc(x.name)).join('、') || '－';
-  ui.show(`<section class="screen over"><h2>${w ? '勝利！' : g[0] === g[1] && !r.pk ? '引き分け' : '敗戦'}</h2><div class="panel"><div class="score"><span>${teamLabel(c.me)}</span><b>${g[0]} - ${g[1]}</b><span>${teamLabel(foe.id)}</span></div>${r.pk ? `<p class="notes">PK ${home ? r.pk[0] : r.pk[1]}-${home ? r.pk[1] : r.pk[0]}</p>` : ''}<div class="scorers"><div>${l(c.me)}</div><div>${l(foe.id)}</div></div></div><button class="btn primary" data-nav="ok"><span>クラブへもどる</span></button></section>`, { ok: () => comp('club') }, null, 'ok');
-}
 function comp(kind: CompId, tab?: Tab, note = '') {
   if (kind === 'club') { game = plain(); if (save.club) { readyClub(save.club); clubScreen(save.club, clubDeps, undefined, note); } else clubNew(clubDeps, () => comp('club')); return; }
   const c = compOf(kind), me = kind === 'career' ? save.career : null;
@@ -454,8 +448,8 @@ function comp(kind: CompId, tab?: Tab, note = '') {
   const cup = c.kind === 'cup', f = nextFor(c), ko = cup && c.round > 2, t = tab ?? (me ? 'me' : ko ? 'ko' : 'table'), back = title;
   const h: Record<string, () => void> = {
     back,
-    go: () => { game = { ...plain(), comp: kind, fx: f!.id }; pick.pk = false; pick.home = ALL.indexOf(teamOf(c.me)); pick.away = ALL.indexOf(teamOf(f!.h === c.me ? f!.a : f!.h)); rollSky(c.seed + f!.id); setup(); },
-    auto: () => ask('この試合を自動で決めますか？', '試合はせず、チームの強さをもとに結果を決めます。', '自動で決める', () => { if (save.mid?.comp === kind) save.mid = null; comp(kind, t, autoPlay(c, f!)); }, () => comp(kind, t)),
+    go: () => { game = { ...plain(), comp: kind, fx: f!.id }; atMatch(kind, f!); setup(); },
+    auto: () => askAuto(kind, () => comp(kind, t)),
     stage: () => { const w = nextStage(me!, seed()); commit(); comp(kind, 'me', w === 'world' ? `${esc(me!.name)}が${teamLabel(me!.country)}代表に選ばれました！` : `${me!.season}年目のシーズンが始まります`); },
     rest: () => { toMyMatch(c); if (!me) addHistory(c); commit(); comp(kind, t); },
     fresh: () => (me ? ask('この選手を引退させますか？', `${esc(me.name)}の記録は消えます。残したいときは、先に「記録とセーブ」の保存枠へ保存してください。`, '引退して作り直す', fresh, () => comp(kind, t)) : c.champion ? fresh() : ask('新しい大会を始めますか？', 'いまの大会の途中経過は消えます。残したいときは、先に「記録とセーブ」の保存枠へ保存してください。', '新しく始める', fresh, () => comp(kind, t))),
@@ -472,14 +466,43 @@ function comp(kind: CompId, tab?: Tab, note = '') {
     ${now2}<div class="list body">${t === 'me' && me ? careerBody(me, h, careerDeps, () => comp(kind, 'me')) : t === 'table' ? tablesHtml(c) : t === 'ko' ? bracketHtml(c) : t === 'fx' ? fixturesHtml(c) : compRank(c)}</div></section>`, h, back, document.querySelector('.comp') ? undefined : f ? 'go' : c.champion ? (me ? 'stage' : 'fresh') : 'rest');
   if (t === 'ko') [...document.querySelectorAll('.bracket .mine')].pop()?.scrollIntoView({ block: 'center', inline: 'center' });
 }
-/** 自分の試合を自動で決める。マイ選手では、その試合の働きも決める */
-function autoPlay(c: Comp, f: Fixture): string {
-  const me = c === save.career?.comp ? save.career : null, my = me && myTeam(me);
+/** 大会の試合の、対戦相手と会場と空模様を決める */
+function atMatch(kind: CompId, f: Fixture) {
+  const c = compOf(kind)!, foe = f.h === c.me ? f.a : f.h, q = kind === 'club' ? save.club : null;
+  pick.pk = false; pick.home = ALL.indexOf(teamOf(c.me)); pick.away = ALL.indexOf(teamOf(foe));
+  if (q) { pick.venue = (f.h === c.me ? q.at : q.world ? f.id : kno(foe)) % VENUES.length; pick.grass = VENUES[pick.venue].grass; }
+  rollSky(c.seed + f.id);
+}
+function askAuto(kind: CompId, no: () => void) {
+  const go = (watch: boolean) => () => { if (save.mid?.comp === kind) save.mid = null; autoPlay(kind, watch); };
+  ui.show('<section class="screen over"><h2>試合を飛ばして結果を見ますか？</h2><p>チームの強さをもとに結果を決めます。ハイライトでは、得点と惜しい場面だけを見られます。</p><div class="row"><button class="btn" data-nav="no"><span>やめる</span></button><button class="btn" data-nav="yes"><span>結果だけ見る</span></button><button class="btn primary" data-nav="watch"><span>ハイライトを見る</span></button></div></section>', { no, yes: go(false), watch: go(true) }, no, 'watch');
+}
+/** 自分の試合を自動で決める。マイ選手では、その試合の働きも決める。watch なら結果の前にハイライトを流す */
+function autoPlay(kind: CompId, watch: boolean) {
+  const c = compOf(kind)!, f = nextFor(c)!, me = kind === 'career' ? save.career : null, my = me && myTeam(me), home = f.h === c.me;
+  game = { ...plain(), comp: kind, fx: f.id }; atMatch(kind, f);
+  // 結果を入れると顔ぶれが変わることがあるので、試合の時の姿を先に写しておく
+  const on = [...teamOf(c.me).lineup], teams = structuredClone([homeTeam(), awayTeam()]) as [TeamData, TeamData], useAway = clash(), weather = pick.weather;
   const { r, goals } = playAuto(c, f, (id) => (my && id === c.me ? my.team : teamOf(id)));
-  const g = r.pk ?? r.g, d = f.h === c.me ? g[0] - g[1] : g[1] - g[0];
-  const s = me ? gainText(autoGame(me, goals, my!.no, d, new Rng(seed()))) : '';
-  step(c); commit();
-  return s;
+  const turn = (v: [number, number]) => (home ? v : [v[1], v[0]]), g = turn(r.g), pks = r.pk && turn(r.pk), d = pks ? pks[0] - pks[1] : g[0] - g[1];
+  const note = me ? gainText(autoGame(me, goals, my!.no, d, new Rng(seed()))) : '', sd = c.seed + f.id * 31;
+  step(c); if (kind === 'club') clubRound(f, goals, on); commit();
+  ending = d > 0 ? 'win' : d < 0 ? 'lose' : 'result'; rec.reset(); stopShow();
+  const beats = timeline(teams, goals, r, sd);
+  const l = (t: TeamId) => beats.filter((b) => b.goal && b.team === t).map((b) => `${esc(teams[t].players.find((p) => p.no === b.who)?.name ?? '')} ${b.min}分`).join('<br>') || '－';
+  const show = () => ui.show(`<section class="screen over"><h2>${d > 0 ? '勝利！' : d < 0 ? '敗戦' : '引き分け'}</h2><div class="panel"><div class="score"><span>${flagImg(teams[0].id)}${esc(teams[0].name)}</span><b>${g[0]} - ${g[1]}</b><span>${flagImg(teams[1].id)}${esc(teams[1].name)}</span></div>${pks ? `<p class="notes">PK ${pks[0]}-${pks[1]}</p>` : ''}<div class="scorers"><div>${l(0)}</div><div>${l(1)}</div></div></div>${note ? `<p class="notes">${note}</p>` : ''}<div class="row"><button class="btn" data-nav="lights"><span>ハイライト</span></button><button class="btn primary" data-nav="ok"><span>${kind === 'club' ? 'クラブへもどる' : '大会へもどる'}</span></button></div></section>`,
+    { ok: () => { title(); comp(kind); }, lights: () => (rec.clips.length ? highlights(show) : digest()) }, null, 'ok');
+  const digest = () => {
+    ui.show('<section class="screen over"><h2>ハイライトを準備しています…</h2></section>', {}, null);
+    maker = new SceneMaker({ teams, skill: c.skill, useAway, weather }, beats, sd);
+    made = () => {
+      const clips = maker!.clips; maker = null;
+      if (!clips.length) { show(); return; }
+      const m = thaw(freeze(clips[0].m)); m.phase = 'fulltime';
+      begin(m); rec.clips = clips; highlights(show);
+    };
+  };
+  if (watch) digest(); else show();
 }
 const plan = { me: 'japan', draw: false, half: 5, legs: 1 as 1 | 2, ids: ['japan'] };
 const seed = () => Math.floor(Math.random() * 2 ** 31);
@@ -653,6 +676,13 @@ function keys(back: () => void, wait = '') {
 
 // ───────── リプレイとハイライト ─────────
 const rec = new Recorder();
+let maker: SceneMaker | null = null, made: () => void = () => {};
+/** ハイライトの場面作り。画面が止まらないよう、少しずつ進める */
+function making() {
+  const end = performance.now() + Math.min(80, Math.max(14, drawDt * 700)); // 描画が重い端末では、1回に多めに進める
+  while (maker && !maker.done && performance.now() < end) maker.work(20);
+  if (maker?.done) { const f = made; f(); }
+}
 let queue: Clip[] = [], after: () => void = () => {}, cue: { t: number; f: () => void } | null = null, camNo = 0;
 /** 必殺シュートの後、得点にならなければ「惜しい場面」として残す */
 let chance: { t: number; title: string; note: string } | null = null;
@@ -663,7 +693,12 @@ const wipe = (f: () => void) => { hud.event({ type: 'wipe' }, match); cue = { t:
 function play(l: Clip[], then: () => void, before = 3) {
   queue = l.slice(1); after = then; hold = true;
   view.show = new ReplayPlayer(l[0], camNo++, before);
-  hud.replay(`<b>REPLAY</b><strong>${esc(l[0].title)}</strong><span>${esc(l[0].note)}</span><small>${input.device === 'touch' ? 'タップ' : 'ボタン'}で次へ</small>`);
+  caption(l[0], !l[0].pre);
+}
+/** リプレイの見出し。飛ばした試合のハイライトでは、決まる瞬間まで結果を伏せる */
+function caption(c: Clip, open: boolean) {
+  const t = open ? c : c.pre!;
+  hud.replay(`<b>${c.ev ? 'HIGHLIGHT' : 'REPLAY'}</b><strong>${esc(t.title)}</strong><span>${esc(t.note)}</span><small>${input.device === 'touch' ? 'タップ' : 'ボタン'}で次へ</small>${c.ev ? '<button class="rep-end">結果へ</button>' : ''}`);
 }
 /** all なら残りも全部とばす */
 function skipShow(all = false) {
@@ -671,10 +706,10 @@ function skipShow(all = false) {
   if (all) queue = [];
   wipe(() => { if (queue.length) play(queue, after); else { const f = after; stopShow(); f(); } });
 }
-function stopShow() { view.show = null; queue = []; cue = null; chance = null; slow = 0; hold = true; hud.replay(''); }
+function stopShow() { maker = null; view.show = null; queue = []; cue = null; chance = null; slow = 0; hold = true; hud.replay(''); }
 const lights = () => (rec.clips.length ? '<button class="btn" data-nav="lights"><span>ハイライト</span></button>' : '');
 function highlights(back: () => void) { ui.clear(); wipe(() => play([...rec.clips], back, 4)); }
-document.getElementById('app')!.addEventListener('pointerdown', (e) => { if (view.show && !ui.open) { e.preventDefault(); skipShow(); } }, true);
+document.getElementById('app')!.addEventListener('pointerdown', (e) => { if (view.show && !ui.open) { e.preventDefault(); skipShow(!!(e.target as Element).closest?.('.rep-end')); } }, true);
 
 // ───────── オンライン対戦 ─────────
 const netEl = document.getElementById('net')!;
@@ -878,6 +913,7 @@ function tick(now: number) {
   quality.measure(now - prev > 0 ? (now - prev) / 1000 : 0);
   input.poll(dt);
   if (ui.open) hold = true;
+  if (maker) making();
   if (cue && (cue.t -= dt) <= 0) { const f = cue.f; cue = null; f(); }
   const run = !net && !paused && (!live || !ui.open) && !view.show;
   if (net) netFrame(dt, now);
@@ -885,6 +921,7 @@ function tick(now: number) {
     const p = readPad();
     if (p.pass || p.shoot || p.through || p.long) { hold = true; skipShow(); }
     drawDt += view.show.step(dt);
+    for (const e of view.show.heard()) { sound.event(e, view.show.clip.m, side()); if (e.type === 'goal' || e.type === 'save' || e.type === 'post') caption(view.show.clip, true); }
     if (view.show.done) skipShow();
   } else if (run && intro > 0) {
     const p = readPad();
@@ -929,8 +966,9 @@ function tick(now: number) {
   else if (ui.open && match.phase === 'halftime') sound.song('half', 0.8);
   else if (intro > 0) sound.song('ready', 0.8);
   else sound.song('match', ui.open ? 0.3 : 0.55);
-  sound.watch(live && !paused && !net?.paused ? match : null, side());
-  sound.scene(live && !drill && !paused && !net?.paused ? match : null, 1, dt);
+  const heard = view.show?.clip.ev ? view.show.clip.m : match;
+  sound.watch(live && !paused && !net?.paused ? heard : null, side());
+  sound.scene(live && !drill && !paused && !net?.paused ? heard : null, 1, dt);
   const mine = match.ctrl[side()].cur;
   touch.power = live && !pk && !drill && match.teams[side()].human && match.canSuper(match.p[mine]) && match.owner()?.id === mine;
   const own = match.owner();

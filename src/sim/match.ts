@@ -20,14 +20,16 @@ export const SUPERS = ['流星ストライク', '落花ドライブ', '雷光バ
 export const AIRS: Record<Air, string> = { volley: 'ボレーシュート', dhead: 'ダイビングヘッド', over: 'オーバーヘッド' };
 const AIR_LEN: Record<Air, number> = { volley: 0.75, dhead: 1.15, over: 1.25 }, AIR_HIT = 0.2;
 const TRICK_LEN: Record<Trick, number> = { feint: 0.44, cut: 0.4 }, FAKE = 0.17;
+/** ダッシュの踏み出しの勢いが続く秒数 */
+const DASH_LEN = 2.2;
 export const superOf = (p: { no: number; name: string }) => ((p.no * 3 + p.name.length) % 4) + 1;
 
 /** CPUの強さ */
 export interface Skill { think: number; err: number; press: number; speed: number; react: number; steal: number; /** 人のパスを読んで動き出すまでの秒数と、足を伸ばしてカットする確かさ */ read: number; cut: number }
 export const SKILLS: Record<'easy' | 'normal' | 'hard', Skill> = {
-  easy: { think: 0.36, err: 1.7, press: 0.55, speed: 0.92, react: 0.09, steal: 0.6, read: 0.45, cut: 0.45 },
-  normal: { think: 0.24, err: 1, press: 0.85, speed: 0.97, react: 0.03, steal: 0.9, read: 0.28, cut: 0.7 },
-  hard: { think: 0.14, err: 0.7, press: 1, speed: 1.02, react: 0, steal: 1.15, read: 0.12, cut: 0.9 },
+  easy: { think: 0.36, err: 1.7, press: 0.55, speed: 0.92, react: 0.09, steal: 0.6, read: 0.6, cut: 0.3 },
+  normal: { think: 0.24, err: 1, press: 0.85, speed: 0.97, react: 0.03, steal: 0.9, read: 0.42, cut: 0.48 },
+  hard: { think: 0.14, err: 0.7, press: 1, speed: 1.02, react: 0, steal: 1.15, read: 0.22, cut: 0.72 },
 };
 
 export interface TeamState {
@@ -465,6 +467,7 @@ export class Match {
       if (hyp(gx, gz) < 0.12) { p.tx = p.x; p.tz = p.z; }
       p.sprint = sprint;
       if (stick && this.phase === 'play' && !coming && !pad.long) p.pace = sprint ? 1.06 : 0.88;
+      if (sprint && p.pace > 1) p.dashT = Math.min(DASH_LEN, (p.dashT ?? 0) + DT * 1.6 + DT); // 休んだ分だけ戻る（下で毎回少しずつ減らす）
       if (solo && !stick && own !== p && !(this.phase === 'play' && coming) && !pad.long && !r) { // 1人だけの操作では、手を離すと持ち場へ戻る
         const a = anchor(this, p);
         p.tx = a.x; p.tz = a.z; p.sprint = hyp(a.x - p.x, a.z - p.z) > 12;
@@ -607,11 +610,14 @@ export class Match {
         const dx = p.tx - p.x, dz = p.tz - p.z, d = hyp(dx, dz);
         let v = this.maxSpeed(p, p.sprint) * (p.pace || 1);
         const heads = this.heading(p); // 足元で運ぶより速いが、曲がりにくく疲れやすい
-        if (has) v *= heads ? 1.06 : p.sprint ? 0.9 : 0.95;
+        // 人のダッシュは、踏み出しの約1秒で一気に加速し、その後は少し落ち着く
+        const burst = p.pace > 1 ? 1 - clamp(((p.dashT ?? 0) - 1) / (DASH_LEN - 1), 0, 1) : 0;
+        if (has) v *= heads ? 1.06 + 0.06 * burst : p.sprint ? (p.pace > 1 ? 0.97 + 0.12 * burst : 0.9) : 0.95;
+        else v *= 1 + 0.05 * burst;
         if (p.st === 'kick') v *= 0.6;
         if (d < 1.6) v = Math.min(v, d * 5);
         if (d > 0.06 && !locked) { wx = (dx / d) * v; wz = (dz / d) * v; }
-        if (has && p.sprint) acc = heads ? 13 : 21;
+        if (has && p.sprint) acc = heads ? 13 : 21 + 9 * burst;
       } else if (p.st === 'feint' || p.st === 'cut') { // 一度だましてから、行きたい向きへ飛び出す
         const a = p.trickA ?? p.face, go = p.t >= FAKE, v = go ? this.maxSpeed(p, true) * 1.04 : p.st === 'cut' ? 0 : 4;
         wx = cos(go ? a : p.face) * v; wz = sin(go ? a : p.face) * v; acc = go ? 42 : 34;
@@ -645,7 +651,7 @@ export class Match {
         const sta = this.attr(p, 'sta'), scale = 5 / this.opts.halfMinutes;
         p.stamina = clamp(p.stamina - (this.heading(p) ? 0.006 : sp > 7 ? (p.pace > 1 ? 0.0027 : 0.0021) : 0.0004) * (1.35 - 0.7 * sta) * scale * DT * 1.2, 0.1, 1);
       }
-      p.pace = 1;
+      p.pace = 1; p.dashT = Math.max(0, (p.dashT ?? 0) - DT * 1.6);
       p.x = clamp(p.x, -HL - 3.5, HL + 3.5); p.z = clamp(p.z, -HW - 3, HW + 3);
     }
     // 体のぶつかり
@@ -764,7 +770,7 @@ export class Match {
       const def = this.attr(p, 'def'), keep = (this.attr(c, 'pas') + this.attr(c, 'spd')) / 2;
       let rate = 1.5 + 2.2 * def - 1.1 * keep;
       if (front > 0.4) rate *= 0.3;
-      if (c.sprint && hyp(c.vx, c.vz) > 7) rate *= 1.35;
+      if (c.sprint && hyp(c.vx, c.vz) > 7) rate *= this.isHuman(c) ? 1.1 : 1.35;
       rate *= human ? (push ? 2 : 1.25) : ts.skill.steal;
       if (this.isHuman(c)) rate *= 0.85;
       if (this.heading(c)) rate *= 0.6; // 高い所にある球は取りにくい

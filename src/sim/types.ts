@@ -111,6 +111,8 @@ export interface Player {
   tx: number; tz: number; sprint: boolean;
   /** 人が操作しているときの速さの倍率。小走りとダッシュの差をはっきりさせる */
   pace: number;
+  /** 人が操作してダッシュを続けている秒数。踏み出しほど速い */
+  dashT?: number;
   stamina: number;
   yellow: number;
   off: boolean;

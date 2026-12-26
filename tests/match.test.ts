@@ -420,3 +420,20 @@ describe('人のパス', () => {
     expect(easy.cut).toBeLessThan(normal.cut); expect(normal.cut).toBeLessThan(hard.cut);
   });
 });
+
+describe('ダッシュの勢い', () => {
+  const chase = (dash: boolean, before = 0) => {
+    const m = new Match({ teams: [TEAMS[0], TEAMS[1]], halfMinutes: 5, humans: [true, false], seed: 3 }), p = m.p[8], q = m.p[14], b = m.ball;
+    open(m); m.noClock = true; for (const x of m.p) x.off = x !== p && x !== q;
+    p.x = p.ox = -30; p.z = p.oz = 0; p.face = 0; p.vx = 5.5; q.x = q.ox = -32; q.z = q.oz = 0; q.vx = 5.5; p.info = { ...p.info }; q.info = { ...q.info, spd: p.info.spd };
+    b.owner = 8; b.x = -29.4; b.z = 0; m.poss = 0; m.ctrl[0].cur = 8; p.dashT = before;
+    let top = 0; for (let i = 0; i < 150; i++) { m.step([pad({ mx: 1, dash }), null]); if (i < 60) top = Math.max(top, p.vx); }
+    return { gap: p.x - q.x, top, end: p.vx, own: b.owner };
+  };
+  it('同じ足の速さの相手を、ボールを持ったまま引き離せる', () => {
+    const r = chase(true); expect(r.own).toBe(8); expect(r.gap).toBeGreaterThan(4);
+  });
+  it('踏み出しが一番速く、続けると少し落ち着く。続けた直後は勢いが出ない', () => {
+    const r = chase(true); expect(r.top).toBeGreaterThan(r.end * 1.05); expect(chase(true, 2.2).top).toBeLessThan(r.top * 0.95);
+  });
+});

@@ -127,6 +127,25 @@ export class PlayersView {
         o.leg = [0.55 * e, 1.35 * e]; o.knee = [1.7 * e, 0.05]; o.arm = [-0.9 * e, -0.3]; o.abd = [0.9 * e, 0.8 * e]; o.elbow = [0.2, 0.4];
         break;
       }
+      case 'volley': { // 体を横に倒し、足を水平に振り抜く
+        const w = clamp(p.t / 0.2, 0, 1), f = clamp((p.t - 0.11) / 0.13, 0, 1), e = w * clamp((p.dur - p.t) / 0.3, 0, 1);
+        o.roll = 0.72 * e; o.pitch = -0.38 * e; o.hip = 0.9 - 0.05 * e; o.twist = (-0.6 * w + 1.25 * f) * e;
+        o.leg = [-0.05, (-0.75 * w + 2.45 * f) * e]; o.knee = [0.3 * e, (1.5 * w * (1 - f) + 0.08) * e]; o.arm = [0.9 * e, -0.7 * e]; o.abd = [1.35 * e + 0.16, 1.1 * e + 0.16]; o.elbow = [0.4, 0.5];
+        break;
+      }
+      case 'dhead': { // 前へ飛び込み、腹ばいで着地して起き上がる
+        const w = clamp(p.t / 0.18, 0, 1), up = clamp((p.dur - p.t) / 0.4, 0, 1), e = w * up, land = clamp((p.t - 0.25) / 0.2, 0, 1);
+        o.pitch = 1.4 * e; o.hip = 0.9 - (0.08 + 0.62 * land) * e; o.head = -0.75 * e;
+        o.leg = [-1.25 * e, -1.5 * e]; o.knee = [0.45 * e, 0.2 * e]; o.arm = [(0.9 + 1.2 * land) * e, (0.9 + 1.2 * land) * e]; o.abd = [0.9 * e, 0.9 * e]; o.elbow = [0.7, 0.7];
+        break;
+      }
+      case 'over': { // 後ろへ倒れながら跳び、頭の上で蹴る
+        const w = clamp(p.t / 0.18, 0, 1), f = clamp((p.t - 0.14) / 0.1, 0, 1), land = clamp((p.t - 0.38) / 0.17, 0, 1), up = clamp((p.dur - p.t) / 0.45, 0, 1), e = w * up;
+        o.pitch = -1.5 * e; o.hip = 0.9 - 0.7 * land * up; o.head = 0.4 * e;
+        const hi = (1 - land) * up;
+        o.leg = [(1.9 - 0.9 * f) * hi + 1.2 * land * up, (0.6 + 2.2 * f) * hi + 1.5 * land * up]; o.knee = [0.9 * e, (1.1 * (1 - f) + 0.05) * e]; o.arm = [-0.8 * e, -0.8 * e]; o.abd = [1.1 * e, 1.1 * e]; o.elbow = [0.35, 0.35];
+        break;
+      }
       case 'stagger': o.roll = Math.sin(u * 7) * 0.3; o.pitch = 0.35 * (1 - u); o.arm = [0.6, -0.4]; o.abd = [1, 1.1]; break;
       case 'down': {
         const e = Math.min(1, p.t / 0.22) * (p.t > p.dur - 0.35 ? Math.max(0, (p.dur - p.t) / 0.35) : 1);
@@ -195,7 +214,7 @@ export class PlayersView {
       v.ph += dt * (3.4 + v.w * 1.32) * (v.w > 0.3 ? 1 : 0);
       v.seen = true;
       this.pos[i].set(x, y, z);
-      this.blobs.setMatrixAt(i, L.makeScale(p?.st === 'slide' || p?.st === 'down' || p?.st === 'dive' ? 1.6 : 1.15, 1, 0.85).setPosition(x + 0.15, 0.025, z));
+      this.blobs.setMatrixAt(i, L.makeScale(p?.st === 'slide' || p?.st === 'down' || p?.st === 'dive' || p?.st === 'dhead' || p?.st === 'over' ? 1.6 : 1.15, 1, 0.85).setPosition(x + 0.15, 0.025, z));
 
       const o = this.pose(m, p, v, v.w, time, i);
       R.compose(pv.set(x, y * SCALE, z), q.setFromEuler(e.set(0, Math.PI / 2 - v.face, 0)), one.setScalar(this.size[i])); one.set(1, 1, 1);

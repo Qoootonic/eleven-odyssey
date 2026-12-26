@@ -1,3 +1,4 @@
+import { AIRS } from '../sim/match.ts';
 import type { Input } from '../input/input.ts';
 import { keyName, padName } from '../input/input.ts';
 import { CURSOR_COLORS, type View } from '../render/view.ts';
@@ -56,6 +57,7 @@ export class Hud {
       case 'card': this.say(e.color === 'yellow' ? 'イエローカード' : '退場', e.name, e.color, 1.5); break;
       case 'restart': if (e.kind !== 'kickoff') this.say(RESTART[e.kind], tn(e.team), e.kind === 'throwin' || e.kind === 'goalkick' ? 'mini' : '', e.kind === 'throwin' ? 0.8 : 1); break;
       case 'save': if (!m.noClock) this.say('ナイスセーブ！', e.name, '', 0.9); break;
+      case 'air': this.say(`${AIRS[e.kind]}！`, e.name, '', 1); break;
       case 'post': if (!m.noClock) this.say('惜しい！', 'ゴールの枠に当たった', '', 1); break;
       case 'sub': this.say('選手交代', `${tn(e.team)}　OUT ${e.out}　IN ${e.in}`, '', 1.6); break;
       case 'added': this.say(`アディショナルタイム ${e.min}分`, '', '', 1.8); break;

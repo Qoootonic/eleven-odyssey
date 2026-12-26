@@ -336,3 +336,33 @@ describe('はじく操作の蹴り分けと守備', () => {
     expect(m.ctrl[0].cur).toBe(7);
   });
 });
+
+describe('浮き球に合わせるシュート', () => {
+  /** 操作中の選手へ浮き球を送る。y はボールが届く高さ、ahead は体の前後のずれ、back は背中向き */
+  const feed = (seed: number, y: number, o: { back?: boolean; miss?: number; vx?: number; press?: boolean; pull?: boolean } = {}) => {
+    const m = new Match({ teams: [TEAMS[0], TEAMS[1]], halfMinutes: 5, humans: [true, false], seed }), p = m.p[10], b = m.ball, T = 0.7;
+    m.noClock = m.noOffside = true; m.phase = 'play'; m.restart = m.next = null;
+    for (const q of m.p) if (q !== p && q !== m.p[11] && q.id !== 6) q.off = true;
+    const at = 41, vx = o.vx ?? 0; p.x = p.ox = at - vx * T; p.z = p.oz = 2; p.vx = vx; p.face = o.back ? Math.PI : 0; p.tx = at + 9; p.tz = 2;
+    m.p[11].x = 51; m.p[11].z = 0; m.p[6].x = 20; m.p[6].z = 20;
+    Object.assign(b, { x: at + (o.miss ?? 0), z: 2 - 16 * T, y: 0.3, owner: -1, held: false, lastTouch: 6, lastTeam: 0, shotBy: -1, vx: 0, vz: 16, vy: (y - 0.3 + 6.25 * T * T) / T }); b.kickId++; m.poss = 0; m.pass = null;
+    m.ctrl[0].cur = 10; m.events.length = 0;
+    const seen: string[] = []; let goal = false;
+    for (let i = 0; i < 150; i++) {
+      const pad = { ...emptyPad(), mx: vx ? 1 : o.pull && i > 25 ? -0.6 : 0, dash: !!vx, shoot: o.press !== false && i >= 6 && i < 18 };
+      if (o.back && p.st === 'run') p.face = Math.PI;
+      m.step([pad, null]); for (const e of m.events) { if (e.type === 'air') seen.push(e.kind); if (e.type === 'goal') goal = e.team === 0; } m.events.length = 0;
+      if (m.phase !== 'play') break;
+    }
+    return { seen, goal, m };
+  };
+  const rate = (y: number, o: Parameters<typeof feed>[2], kind: string) => { let n = 0, g = 0; for (let s = 1; s <= 40; s++) { const r = feed(s, y, o); if (r.seen[0] === kind) { n++; if (r.goal) g++; } } return [n, g]; };
+  it('腰の高さならボレー、背中を向けた高い球ならオーバーヘッド、走って届かない球ならダイビングヘッド', () => {
+    const v = rate(1, {}, 'volley'), h = rate(1.9, { back: true }, 'over'), k = rate(1.9, { pull: true }, 'over'), d = rate(1.1, { vx: 6, miss: 1.4 }, 'dhead');
+    expect(v[0]).toBeGreaterThan(30); expect(h[0]).toBeGreaterThan(30); expect(k[0]).toBeGreaterThan(20); expect(d[0]).toBeGreaterThan(20);
+    for (const [n, g] of [v, h, d]) { expect(g).toBeGreaterThan(0); expect(g / n).toBeLessThan(0.7); }
+  });
+  it('シュートを押さなければ、勝手に打たない。ゴールへ向いた高い球はふつうのヘディング', () => {
+    for (let s = 1; s <= 20; s++) { expect(feed(s, 1, { press: false }).seen).toEqual([]); expect(feed(s, 1.9, { back: true, press: false }).seen).toEqual([]); expect(feed(s, 1.95, {}).seen).not.toContain('over'); }
+  });
+});

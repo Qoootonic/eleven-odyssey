@@ -3,7 +3,7 @@ import type { MatchEvent, Phase, Player as SimPlayer } from '../sim/types.ts';
 
 /** リプレイ用の録画。描画に使う値だけを1秒30コマで残す */
 const P = 10, HEAD = 8, SIZE = HEAD + 22 * P, HZ = 30, KEEP = HZ * 9;
-const ST: SimPlayer['st'][] = ['run', 'kick', 'slide', 'stagger', 'down', 'jump', 'dive', 'celebrate', 'dejected'];
+const ST: SimPlayer['st'][] = ['run', 'kick', 'slide', 'stagger', 'down', 'jump', 'dive', 'celebrate', 'dejected', 'volley', 'dhead', 'over'];
 const PH: Phase[] = ['play', 'dead', 'ready', 'goal', 'halftime', 'fulltime'];
 export interface Clip { m: Match; f: Float32Array[]; /** ゴールなどの瞬間のコマ */ at: number; goal: boolean; title: string; note: string; /** 再生中に鳴らす音と、そのコマ */ /** 決まる瞬間までの見出し */ pre?: { title: string; note: string }; ev?: { at: number; e: MatchEvent }[] }
 

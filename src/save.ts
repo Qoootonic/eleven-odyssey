@@ -63,6 +63,7 @@ function checkCustom(s: Save) {
 /** 経営モードの中身。文字は画面にそのまま出るものもあるので、記号を通さない */
 function checkClub(c: Club | null) {
   if (!c) return;
+  c.paper ??= []; // ニュースができる前のデータには無い
   const txt = (...l: unknown[]) => l.every((s) => typeof s === 'string' && s.length > 0 && s.length <= 24 && !/[<>&"'`]/.test(s)), lines = (l: unknown) => Array.isArray(l) && l.every((s) => typeof s === 'string' && s.length < 400 && !/[<>]/.test(s.replace(/<\/?b>/g, '')));
   const ledger = (l: unknown) => rec(l) && ITEMS.every(([k]) => num((l as Record<string, unknown>)[k]));
   const man = (m: Club['men'][0]) => rec(m) && txt(m.name) && ['GK', 'DF', 'MF', 'FW'].includes(m.pos) && num(m.no, m.age, m.pot, m.wage, m.years, m.cond, m.out, m.apps, m.goals, m.assists, m.ov0) && STATS.every((k) => num(m[k]) && m[k] >= 1 && m[k] <= 99) && [[m.skin, 6], [m.hair, 4]].every(([v, n]) => Number.isInteger(v) && v! >= 0 && v! < n!) && okLook(m.look);
@@ -72,7 +73,7 @@ function checkClub(c: Club | null) {
   if (!Array.isArray(c.lv) || c.lv.length !== 24 || !num(...c.lv) || !Array.isArray(c.divs) || c.divs.length !== 3 || !c.divs.every((d) => Array.isArray(d) && d.length === 8) || new Set(c.divs.flat()).size !== 24 || !c.divs.flat().every((i) => /^k\d+$/.test(i) && ids.has(i))) fail('経営モードのリーグ');
   if (!rec(c.fac) || !FAC_IDS.every((k) => Number.isInteger(c.fac[k]) && c.fac[k] >= 1 && c.fac[k] <= 5) || (c.build && !(FAC_IDS.includes(c.build.k) && num(c.build.left))) || !rec(c.staff) || !rec(c.cands) || !ROLE_IDS.every((r) => hand(c.staff[r]) && Array.isArray(c.cands[r]) && c.cands[r].every((s) => s && hand(s)))) fail('経営モードの施設とスタッフ');
   if ((c.sponsor && !sp(c.sponsor)) || !Array.isArray(c.offers) || !c.offers.every(sp) || !Array.isArray(c.market) || !c.market.every((o) => rec(o) && num(o.id, o.price) && txt(o.from) && man(o.man)) || !rec(c.bid) || !num(...Object.values(c.bid))) fail('経営モードの契約');
-  if (!['all', 'attack', 'pass', 'defend', 'run', 'rest'].includes(c.drill) || !Array.isArray(c.focus) || !num(...c.focus) || !ledger(c.now) || (c.last && !ledger(c.last)) || !lines(c.news) || !lines(c.log)) fail('経営モードの記録');
+  if (!['all', 'attack', 'pass', 'defend', 'run', 'rest'].includes(c.drill) || !Array.isArray(c.focus) || !num(...c.focus) || !ledger(c.now) || (c.last && !ledger(c.last)) || !lines(c.news) || !lines(c.paper) || !lines(c.log)) fail('経営モードの記録');
   checkComp(c.comp, c.world ? 'cup' : 'league');
   if (!c.comp || c.comp.me !== myId(c)) fail('経営モードの大会');
 }

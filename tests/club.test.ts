@@ -84,6 +84,23 @@ describe('経営モード', () => {
     const c = mk(21, 20); for (let i = 0; i < 10; i++) { season(c); while (!c.comp.champion) advance(c.comp); nextTerm(c); save.club = c; parse(exportText()); }
     expect(c.season).toBeGreaterThanOrEqual(8);
   });
+  it('ニュースは試合のたびに出て、うわさの選手は移籍市場にいる。保存しても残る', () => {
+    const c = mk(5); expect(c.paper).toEqual([]);
+    for (let y = 0; y < 4; y++) {
+      for (let i = 0; i < 99 && !c.comp.champion; i++) {
+        toMyMatch(c.comp); const f = nextFor(c.comp); if (!f) break;
+        const on = clubTeam(c).lineup, { goals } = playAuto(c.comp, f); advance(c.comp); addGoals(c, goals); afterRound(c, f, on);
+        expect(c.paper.length).toBeGreaterThanOrEqual(2); expect(c.paper.length).toBeLessThanOrEqual(4); expect(c.paper[0]).toMatch(/^試合｜/); expect(new Set(c.paper).size).toBe(c.paper.length);
+        for (const p of c.paper) { expect(p).toMatch(/^[^｜]+｜[^｜]+$/); expect(p).not.toMatch(/undefined|NaN|<|勝点-/); }
+        for (const p of c.paper.filter((q) => q.startsWith('移籍｜'))) expect(c.market.some((o) => p.includes(o.man.name))).toBe(true);
+      }
+      while (!c.comp.champion) advance(c.comp);
+      nextTerm(c); expect(c.paper.length).toBeGreaterThanOrEqual(1);
+    }
+    save.club = c; expect(parse(exportText()).club!.paper).toEqual(c.paper);
+    const s = JSON.parse(exportText()); delete s.club.paper; expect(parse(JSON.stringify(s)).club!.paper).toEqual([]);
+    s.club.paper = ['試合｜<img src=x>']; expect(() => parse(JSON.stringify(s))).toThrow();
+  });
   it('壊れたデータや、記号の入った名前は読み込まない', () => {
     save.club = mk(); const ok = exportText(); expect(() => parse(ok)).not.toThrow();
     const bad = (f: (c: Club) => void) => { const s = JSON.parse(ok); f(s.club); return () => parse(JSON.stringify(s)); };

@@ -23,11 +23,11 @@ const TRICK_LEN: Record<Trick, number> = { feint: 0.44, cut: 0.4 }, FAKE = 0.17;
 export const superOf = (p: { no: number; name: string }) => ((p.no * 3 + p.name.length) % 4) + 1;
 
 /** CPUの強さ */
-export interface Skill { think: number; err: number; press: number; speed: number; react: number; steal: number }
+export interface Skill { think: number; err: number; press: number; speed: number; react: number; steal: number; /** 人のパスを読んで動き出すまでの秒数と、足を伸ばしてカットする確かさ */ read: number; cut: number }
 export const SKILLS: Record<'easy' | 'normal' | 'hard', Skill> = {
-  easy: { think: 0.36, err: 1.7, press: 0.55, speed: 0.92, react: 0.09, steal: 0.6 },
-  normal: { think: 0.24, err: 1, press: 0.85, speed: 0.97, react: 0.03, steal: 0.9 },
-  hard: { think: 0.14, err: 0.7, press: 1, speed: 1.02, react: 0, steal: 1.15 },
+  easy: { think: 0.36, err: 1.7, press: 0.55, speed: 0.92, react: 0.09, steal: 0.6, read: 0.45, cut: 0.45 },
+  normal: { think: 0.24, err: 1, press: 0.85, speed: 0.97, react: 0.03, steal: 0.9, read: 0.28, cut: 0.7 },
+  hard: { think: 0.14, err: 0.7, press: 1, speed: 1.02, react: 0, steal: 1.15, read: 0.12, cut: 0.9 },
 };
 
 export interface TeamState {
@@ -868,7 +868,7 @@ export class Match {
       const mate = p.team === b.lastTeam && b.shotBy < 0;
       const to = this.pass?.to === p.id;
       const a = mate ? this.attr(p, 'pas') : this.attr(p, 'def');
-      const ok = b.sup ? 0.03 : to ? 0.99 - Math.max(0, v - 24) * 0.05 : b.shotBy >= 0 ? 0.12 : mate ? 1.3 - v / 40 : 1.12 + a * 0.25 - v / 21;
+      const ok = b.sup ? 0.03 : to ? 0.99 - Math.max(0, v - 24) * 0.05 : b.shotBy >= 0 ? 0.12 : mate ? 1.3 - v / 40 : (1.12 + a * 0.25 - v / 21) * (this.pass && v > 9 && this.teams[this.pass.team].human ? this.teams[p.team].skill.cut : 1);
       if (this.rng.next() < ok) { this.gain(p); return; }
       p.contact = b.kickId;
       if (this.rng.next() < (b.sup ? 0.15 : b.shotBy >= 0 ? 0.6 : 0.4)) { // 当たってこぼれる

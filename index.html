@@ -5,6 +5,39 @@
 <title>イレブン・オデッセイ</title>
 <meta name="claude:search" content="ELEVEN ODYSSEY（イレブン・オデッセイ）は、ブラウザで遊ぶ3Dサッカーゲーム。斜め見下ろしの横スクロール視点で11対11の試合を、スマホのタッチ、キーボード、ゲームパッドで操作する。Soccer / football arcade game.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<!-- boot -->
+<script>
+// 画面が開かない時の読み込み直し。公開の切り替わり直後などに、部品が届かないことがある。始まった後は何もしない
+(() => {
+  const KEY = 'eleven-odyssey:boot', WAIT = [2, 4, 8], HANG = 20;
+  let n = 0, busy = false, slow = false, timer = 0;
+  try { n = +sessionStorage.getItem(KEY) || 0; } catch { n = 9; } // 回数を覚えられない時は、自動では読み込み直さない
+  const save = (v) => { try { v ? sessionStorage.setItem(KEY, v) : sessionStorage.removeItem(KEY); } catch { /* 覚えられない */ } };
+  const started = () => !!document.querySelector('#ui > *');
+  const show = (text, button) => {
+    const d = document.getElementById('boot') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'boot' }));
+    d.setAttribute('role', 'status');
+    d.style.cssText = 'position:fixed;inset:0;z-index:99;display:grid;place-content:center;justify-items:center;gap:16px;padding:24px;background:#10245c;color:#fff;font:700 17px/1.7 system-ui,sans-serif;text-align:center';
+    d.textContent = text;
+    if (button) { const b = d.appendChild(document.createElement('button')); b.textContent = 'もう一度開く'; b.style.cssText = 'font:inherit;padding:10px 28px;border:0;background:#ffce2e;color:#10245c'; b.onclick = () => { save(0); location.reload(); }; }
+  };
+  const again = (sec, css) => {
+    if (busy || (started() && !css)) return; // 見た目のファイルが欠けた時は、始まっていてもやり直す
+    busy = true;
+    if (n >= WAIT.length || !navigator.onLine) return show(navigator.onLine ? 'うまく開けませんでした。少し待ってから、もう一度開いてください。' : 'インターネットにつながっていません。つながってから、もう一度開いてください。', true);
+    show('読み込み直しています…');
+    setTimeout(() => { save(n + 1); location.reload(); }, sec * 1000);
+  };
+  addEventListener('error', (e) => { if (/^(SCRIPT|LINK)$/.test(e.target?.tagName) && !/icon|manifest/.test(e.target.rel)) { const go = () => again(WAIT[n], e.target.tagName === 'LINK'); document.body ? go() : addEventListener('DOMContentLoaded', go); } }, true);
+  const t0 = Date.now();
+  timer = setInterval(() => {
+    if (busy) clearInterval(timer);
+    else if (started() && document.readyState === 'complete') { clearInterval(timer); save(0); document.getElementById('boot')?.remove(); }
+    else if (!started() && Date.now() - t0 > HANG * 1000) { if (n) { if (!slow) { slow = true; show('読み込みに時間がかかっています。', true); } } else again(0); } // 遅い回線で何度もやり直さないよう、自動は1回だけ
+  }, 250);
+})();
+</script>
+<!-- /boot -->
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">

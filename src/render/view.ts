@@ -54,7 +54,7 @@ export class View {
   private zoom = 0;
   private match: Match | null = null;
   /** フリーキックとPKで、キッカーの後ろからゴールを見る視点。k は切り替わり具合（0〜1） */
-  private back = { k: 0, r: null as Restart | null, x: 0, z: 0, d: 1, on: false };
+  private back = { k: 0, r: null as Restart | null, x: 0, z: 0, d: 1, on: false, t: 0 };
   /** キッカーの後ろから見ている間の、攻める向き（1か-1）。ふつうの視点なら 0 */
   get turned() { return this.back.on && !this.show ? this.back.d : 0; }
   private time = 0;
@@ -270,11 +270,13 @@ export class View {
     const q = this.back, on = !!r && !this.attract && !this.show && (r.type === 'penalty' || (r.type === 'freekick' && r.x * m.dir[r.team] > 12 && hyp(HL - r.x * m.dir[r.team], r.z) < 38));
     if (on) {
       if (q.r !== r || q.k < 0.5) Object.assign(q, { r, x: r!.x, z: r!.z, d: m.dir[r!.team], k: 1 });
-      q.on = true; q.k = 1;
+      q.on = true; q.k = 1; q.t = 0;
       return;
     }
     // 打った後は、止まるか入るまで後ろから見せる。パスやクロスなら、すぐ元の視点へ戻す
-    if (q.on && !(m.phase === 'play' && m.ball.shotBy >= 0 && m.ball.owner < 0 && m.phaseT < 2) && !(m.phase === 'goal' && m.phaseT < 0.7)) q.on = false;
+    q.t += dt; // 蹴ってからの時間
+    const pk = q.r?.type === 'penalty', fly = m.phase === 'play' && m.ball.shotBy >= 0 && m.ball.owner < 0 && q.t < 2.2;
+    if (q.on && !fly && !(m.phase === 'goal' && m.phaseT < 0.9) && !(pk && m.phase !== 'ready' && q.t < 1.3)) q.on = false;
     if (!q.on) q.k = m.phase === 'ready' ? 0 : Math.max(0, q.k - dt / 0.6);
   }
   private rl = new THREE.Vector3();

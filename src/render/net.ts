@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GOAL_H, GOAL_HW, HL, NET_DEEP, NET_TOP } from '../sim/const.ts';
 
 type P3 = [number, number, number];
-const H = 1 / 120, CELL = 0.24, WAVE = 4.2, STIFF = 11, DAMP = 1.9, MAX = 1.8;
+const H = 1 / 120, CELL = 0.24, WAVE = 4.2, STIFF = 11, MAX = 1.8;
 
 /** ネット1面。格子の点を面の外向きにだけ動かし、波のように揺らす。ふちは枠に留める */
 export class NetPanel {
@@ -11,6 +11,8 @@ export class NetPanel {
   d: Float32Array; v: Float32Array;
   readonly nu: number; readonly nv: number;
   awake = false;
+  /** 揺れの収まりやすさ。強いシュートほど小さくして、長く揺らす */
+  damp = 2;
   /** 自分の重みでたるんでいる分(m)。外向きがプラス */
   private sag: Float32Array;
   /** 下のふち（j=0）が留められておらず、引っぱられて動くか */
@@ -53,14 +55,14 @@ export class NetPanel {
     const b = this.base, n = this.n, out = (x - b[0]) * n.x + (y - b[1]) * n.y + (z - b[2]) * n.z + 0.13;
     if (out <= 0 || out > 2.3) return 0;
     this.each((o, a, e, c, edge) => {
-      const dx = x - a, dy = y - e, dz = z - c, r2 = dx * dx + dy * dy + dz * dz - (out - 0.13) ** 2, l2 = Math.max(0, r2), q = Math.min(MAX, out) * (0.5 * Math.exp(-l2 / 0.1) + 0.5 * Math.exp(-Math.sqrt(l2) / 1.05)) * edge - this.sag[o]; // ボールの形に突き刺さり、まわりは広くテントのように引っぱられる
+      const dx = x - a, dy = y - e, dz = z - c, r2 = dx * dx + dy * dy + dz * dz - (out - 0.13) ** 2, l2 = Math.max(0, r2), q = Math.min(MAX, out) * (0.5 * Math.exp(-l2 / (0.1 + 0.28 * Math.max(0, out - 0.3))) + 0.5 * Math.exp(-Math.sqrt(l2) / (0.85 + 0.4 * out))) * edge - this.sag[o]; // ボールの形に突き刺さり、まわりは広くテントのように引っぱられる
       if (q > 0.02 && q > this.d[o]) { this.d[o] = q; this.awake = true; if (this.v[o] < 0) this.v[o] = 0; }
     });
     return out;
   }
   step() {
     const w = this.nu + 1, { d, v } = this, c = (WAVE * WAVE) / (CELL * CELL);
-    this.each((o) => { v[o] += ((d[o - 1] + d[o + 1] + (o < w ? d[o + w] : d[o - w]) + d[o + w] - 4 * d[o]) * c - STIFF * d[o] - DAMP * v[o]) * H; });
+    this.each((o) => { v[o] += ((d[o - 1] + d[o + 1] + (o < w ? d[o + w] : d[o - w]) + d[o + w] - 4 * d[o]) * c - STIFF * d[o] - this.damp * v[o]) * H; });
     this.each((o) => { d[o] = Math.max(-MAX, Math.min(MAX, d[o] + v[o] * H)); });
   }
   /** 形を画面へ送る。ほぼ止まったら眠らせて、次に当たるまで計算しない */
@@ -110,7 +112,10 @@ export class Nets {
     if (inside) {
       g.forEach((p, i) => { // 触れた瞬間、つながった網全体へ震えが走る
         const out = p.push(x, y, z);
-        if (out > 0.02 && this.touch[i] <= 0 && sp > 3) for (const q of g) q.hit(x, y, z, Math.min(30, sp) * (q === p ? 0.1 : 0.07), q === p ? 1.5 : 2.2);
+        if (out > 0.02 && this.touch[i] <= 0 && sp > 3) { // 勢い（速さの2乗）に合わせて、揺れの大きさ・広がり・続く長さを変える
+          const f = Math.min(1, sp / 36), e = f * f;
+          for (const q of g) { q.damp = 3.6 - 2.5 * f; q.hit(x, y, z, 7.5 * e * (q === p ? 1 : 0.6), (q === p ? 0.8 : 1.3) + 1.4 * f); }
+        }
         this.touch[i] = out > 0.02 ? 0.25 : this.touch[i] - dt;
       });
     }

@@ -41,3 +41,13 @@ it('強いシュートほどゴールネットが大きくふくらみ、しば�
   expect(b.top[0]).toBeLessThan(a.top[0]);
   expect(shot(5, 0, 5, 20).top.every((x) => x === 0)).toBe(true); // 枠の外では揺れない
 });
+it('速いシュートほど、網の端まで大きく揺れ、長く続く', () => {
+  const run = (v: number) => {
+    const n = new Nets(new THREE.MeshBasicMaterial()), b = Object.assign(newBall(), { x: 48, y: 1, z: 0, vx: v, vy: 30 / v }), p = n.goals[1][0], w = p.nu + 1; let far = 0, still = 0;
+    for (let i = 0; i < 540; i++) { stepBall(b, 1 / 60); n.update(1 / 60, b.x, b.y + 0.11, b.z); far = Math.max(far, Math.abs(p.d[5 * w + 4])); if (n.goals[1].some((q) => q.awake)) still = i; }
+    return [far, still / 60];
+  };
+  const l = [8, 16, 24, 32].map(run);
+  for (let i = 1; i < l.length; i++) { expect(l[i][0]).toBeGreaterThan(l[i - 1][0] * 1.4); expect(l[i][1]).toBeGreaterThan(l[i - 1][1]); }
+  expect(l[3][1]).toBeLessThan(8.5);
+});

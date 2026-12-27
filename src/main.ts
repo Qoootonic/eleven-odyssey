@@ -831,7 +831,7 @@ function netFrame(dt: number, now: number) {
     acc -= DT;
     const was = match.phase, m = match, before0 = g.intro;
     g.step(); stall = now;
-    if (before0 && !g.intro) { hold = true; hud.say('キックオフ', '', '', 0.9); announceStart(match); sound.play('whistleLong', 0.4); }
+    if (before0 && !g.intro) { hold = true; hud.say('キックオフ', '', '', 0.9); announceStart(match); sound.play('whistleLong', 0.6); }
     if (g.moved) { moved = true; if (match === m) stepped(was); match.events.length = 0; }
   }
   if (!moved && now - stall > 100) g.moved = false;
@@ -976,7 +976,7 @@ function tick(now: number) {
   } else if (run && intro > 0) {
     const p = readPad();
     intro = p.pass || p.shoot || p.through || p.long ? 0 : intro - dt;
-    if (intro <= 0) { hold = true; hud.say('キックオフ', '', '', 0.9); announceStart(match); sound.play('whistleLong', 0.4); }
+    if (intro <= 0) { hold = true; hud.say('キックオフ', '', '', 0.9); announceStart(match); sound.play('whistleLong', 0.6); }
     view.wide = Math.min(1, Math.max(0, intro) / 1.3);
   } else if (run) {
     if (coachEl.hidden === false) coachPad();

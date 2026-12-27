@@ -1049,6 +1049,7 @@ export class Match {
       return;
     }
     if (Math.abs(b.z) > HW + 0.11) {
+      this.events.push({ type: 'whistle', kind: 'out' });
       this.stop({ type: 'throwin', team: (1 - b.lastTeam) as TeamId, x: clamp(b.x, -HL + 1, HL - 1), z: Math.sign(b.z) * (HW + 0.15), indirect: false, taker: -1 }, 0.7);
     }
   }

@@ -239,7 +239,9 @@ export class Sound {
   event(e: MatchEvent, m: Match, side: 0 | 1 = 0) {
     switch (e.type) {
       case 'kick': if (e.power >= 0.95) this.play('shot', 1); else if (e.power > 0) this.play('kick', 0.7 + e.power * 0.4); break;
-      case 'whistle': this.play(e.kind === 'full' ? 'whistleEnd' : e.kind === 'half' || e.kind === 'start' ? 'whistleLong' : 'whistle', e.kind === 'out' ? 0.22 : 0.4, 0.3); break;
+      case 'whistle': this.play(e.kind === 'full' ? 'whistleEnd' : e.kind === 'half' || e.kind === 'start' ? 'whistleLong' : e.kind === 'out' ? 'whistleShort' : 'whistle', e.kind === 'out' ? 0.6 : 0.65, 0.3);
+        if (e.kind === 'out' && m.ball.shotBy >= 0) this.play('groan', 0.7, 1); // 枠を外れたシュートに、客席がどよめく
+        break;
       case 'goal': {
         // 自分の得点は合図と大歓声、相手の得点はため息。1台での2人対戦ではどちらも祝う
         const good = e.team === side || (m.teams[0].human && m.teams[1].human && !this.online);
@@ -247,6 +249,12 @@ export class Sound {
         if (good) this.play('fanfare', 0.5, 1); else this.play('groan', 0.9, 1);
         break;
       }
+      // 蹴ってよい合図。キックオフは長く、PKとフリーキックは短く吹く
+      case 'restart': if (e.kind === 'kickoff') this.play('whistleLong', 0.6, 1); else if (e.kind === 'penalty' || e.kind === 'freekick') this.play('whistle', 0.55, 0.3); break;
+      case 'card': this.play('groan', e.color === 'red' ? 1 : 0.6, 1); break;
+      case 'sub': this.play('cheer', 0.22, 2); break;
+      case 'air': this.play('cheer', 0.4, 1); break;
+      case 'trick': if (e.ok) this.play('cheer', 0.2, 2); break;
       case 'super': this.play('super', 0.9); this.play('cheer', 0.45, 1); break;
       case 'post': this.play('post', 0.6, 0.2); this.play('groan', 0.8, 1); break;
       case 'save': this.play('save', 0.8, 0.2); this.play('groan', 0.6, 1); break;

@@ -437,3 +437,13 @@ describe('ダッシュの勢い', () => {
     const r = chase(true); expect(r.top).toBeGreaterThan(r.end * 1.05); expect(chase(true, 2.2).top).toBeLessThan(r.top * 0.95);
   });
 });
+
+it('スローイン・コーナーキック・ゴールキックになった時に、審判が1回だけ笛を吹く', () => {
+  for (const [kind, o, team] of [['throwin', { x: 5, z: HW - 0.2, vx: 0, vz: 12 }, 0], ['corner', { x: HL - 0.2, z: 12, vx: 12, vz: 0 }, 1], ['goalkick', { x: HL - 0.2, z: 12, vx: 12, vz: 0 }, 0]] as const) {
+    const m = mk(false, 4), b = m.ball; open(m); m.noClock = true; for (const p of m.p) { p.x = p.ox = -20; p.z = p.oz = p.id - 11; }
+    Object.assign(b, { ...o, ox: o.x, oz: o.z, y: 0, vy: 0, owner: -1, held: false, lastTeam: team, lastTouch: team * 11 + 5 }); m.events.length = 0;
+    const seen: MatchEvent[] = []; for (let i = 0; i < 200 && !seen.some((e) => e.type === 'restart'); i++) { m.step([pad({}), null]); seen.push(...m.events.splice(0)); }
+    expect(seen.filter((e) => e.type === 'whistle')).toEqual([{ type: 'whistle', kind: 'out' }]);
+    expect(seen.find((e) => e.type === 'restart')).toMatchObject({ kind });
+  }
+});

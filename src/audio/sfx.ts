@@ -1,6 +1,6 @@
 /** 効果音と歓声。録音は使わず、すべて計算で作る */
 /** 用意する順。よく使う短い音が先。ここに書いた音だけが鳴る */
-export const SFX = ['ok', 'tick', 'kick', 'shot', 'trap', 'bounce', 'slide', 'dash', 'tackle', 'whistle', 'net', 'save', 'post', 'whistleLong', 'whistleEnd', 'super', 'fanfare', 'cheer', 'groan', 'crowd'] as const;
+export const SFX = ['ok', 'tick', 'kick', 'shot', 'trap', 'bounce', 'slide', 'dash', 'tackle', 'whistle', 'whistleShort', 'net', 'save', 'post', 'whistleLong', 'whistleEnd', 'super', 'fanfare', 'cheer', 'groan', 'crowd'] as const;
 export type Sfx = (typeof SFX)[number];
 const TAU = Math.PI * 2;
 
@@ -38,6 +38,7 @@ export function synth(name: Sfx, rate: number): Float32Array<ArrayBuffer>[] {
         return Math.tanh(v * 1.3); })];
     }
     case 'whistle': return [make(0.42, blow(0.38))];
+    case 'whistleShort': return [make(0.26, blow(0.23))]; // ラインを割った時の短い「ピッ」
     case 'whistleLong': return [make(0.95, blow(0.9))];
     case 'whistleEnd': { const a = blow(0.3), b = blow(0.3, 0.42), c = blow(1.05, 0.84); return [make(1.95, (t) => a(t) + b(t) + c(t))]; }
     case 'post': return [make(0.9, (t) => [523, 1187, 1841, 2963].reduce((s, f, i) => s + Math.sin(TAU * f * t) * Math.exp(-t * (6 + i * 4)) * (0.4 / (i + 1)), 0) + rnd() * Math.exp(-t * 160) * 0.4)];

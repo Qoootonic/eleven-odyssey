@@ -4,7 +4,7 @@ import { FORMATIONS } from '../src/sim/formations.ts';
 import { BOX_D, CHARGE_TIME, CIRCLE, DT, GOAL_H, GOAL_HW, HL, HW } from '../src/sim/const.ts';
 import { performKick } from '../src/sim/kick.ts';
 import { tryKeeper } from '../src/sim/keeper.ts';
-import { Match, SKILLS } from '../src/sim/match.ts';
+import { freeze, Match, SKILLS, thaw } from '../src/sim/match.ts';
 import { pickTarget } from '../src/sim/kick.ts';
 import { emptyPad, type MatchEvent, type Pad, type TeamId } from '../src/sim/types.ts';
 
@@ -446,4 +446,30 @@ it('スローイン・コーナーキック・ゴールキックになった時�
     expect(seen.filter((e) => e.type === 'whistle')).toEqual([{ type: 'whistle', kind: 'out' }]);
     expect(seen.find((e) => e.type === 'restart')).toMatchObject({ kind });
   }
+});
+
+describe('アドバンテージ', () => {
+  const set = (x = 10, foe = 20) => {
+    const m = open(mk(false, 2)), on = give(m, 10, x, 0), p = m.p[14]; p.x = p.ox = x - 1; p.z = p.oz = 0.5; on.vx = 6; on.face = 0;
+    for (const q of m.p) if (q.team === 1 && q !== p && !m.isGK(q)) { q.x = q.ox = x + foe; q.z = q.oz = q.id - 16; }
+    m.rng.next = () => 0.1; m.events.length = 0; // 黄色が出る目
+    return { m, on, p };
+  };
+  const has = (m: Match, t: string) => m.events.some((e) => e.type === t);
+  it('運び続けられるなら笛を吹かずに続け、カードは次に止まった時に出す', () => {
+    const { m, on, p } = set(); m.foul(p, on, 0.4);
+    expect(m.phase).toBe('play'); expect(m.ball.owner).toBe(on.id); expect(has(m, 'advantage')).toBe(true); expect(has(m, 'whistle')).toBe(false); expect(has(m, 'card')).toBe(false); expect(m.teams[1].stats.fouls).toBe(1);
+    m.adv!.t = 1.8; m.watchAdv(); expect(m.adv).toBeNull(); expect(m.phase).toBe('play');
+    m.stop({ type: 'throwin', team: 0, x: 0, z: HW, indirect: false, taker: -1 }, 1); expect(p.yellow).toBe(1); expect(has(m, 'card')).toBe(true);
+  });
+  it('すぐ相手に渡ったら、元の場所のフリーキックに戻す', () => {
+    const { m, on, p } = set(); m.foul(p, on, 0.4); m.ball.owner = 16; m.watchAdv();
+    expect(m.phase).toBe('dead'); expect(m.next).toMatchObject({ type: 'freekick', team: 0, x: 10 }); expect(m.adv).toBeNull(); expect(has(m, 'whistle')).toBe(true); expect(p.yellow).toBe(1);
+  });
+  it('近くに相手がいる時、エリア内、自陣の奥では流さない', () => {
+    const a = set(10, 1.5); a.m.foul(a.p, a.on, 0.4); expect(a.m.phase).toBe('dead');
+    const b = set(HL - 8); b.m.foul(b.p, b.on, 0.4); expect(b.m.next!.type).toBe('penalty');
+    const c = set(-30); c.m.foul(c.p, c.on, 0.4); expect(c.m.phase).toBe('dead');
+  });
+  it('中断して再開しても、流している反則が残る', () => { const { m, on, p } = set(); m.foul(p, on, 0.4); const r = thaw(freeze(m)); expect(r.adv).toEqual(m.adv); expect(r.late).toEqual([p.id]); });
 });

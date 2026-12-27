@@ -251,6 +251,7 @@ export class Sound {
       }
       // 蹴ってよい合図。キックオフは長く、PKとフリーキックは短く吹く
       case 'restart': if (e.kind === 'kickoff') this.play('whistleLong', 0.6, 1); else if (e.kind === 'penalty' || e.kind === 'freekick') this.play('whistle', 0.55, 0.3); break;
+      case 'advantage': this.play('groan', 0.45, 1); break;
       case 'card': this.play('groan', e.color === 'red' ? 1 : 0.6, 1); break;
       case 'sub': this.play('cheer', 0.22, 2); break;
       case 'air': this.play('cheer', 0.4, 1); break;

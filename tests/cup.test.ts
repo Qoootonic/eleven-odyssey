@@ -109,7 +109,7 @@ describe('延長と中断', () => {
   });
   it('アシストは同じチームの別の選手につく', () => {
     let g = 0, a = 0;
-    for (let s = 1; s <= 4; s++) { const m = T(s, false); let n = 0; while (m.phase !== 'fulltime' && n++ < 60 * 60 * 14) { m.step([null, null]); m.events.length = 0; if (m.phase === 'halftime') m.nextHalf(); } for (const q of m.goals) { g++; if (q.assist) { a++; expect(q.assist.no).not.toBe(q.no); expect(q.own).toBe(false); expect(m.teams[q.team].data.players.some((p) => p.no === q.assist!.no)).toBe(true); } } }
+    for (let s = 1; s <= 10; s++) { const m = T(s, false); let n = 0; while (m.phase !== 'fulltime' && n++ < 60 * 60 * 14) { m.step([null, null]); m.events.length = 0; if (m.phase === 'halftime') m.nextHalf(); } for (const q of m.goals) { g++; if (q.assist) { a++; expect(q.assist.no).not.toBe(q.no); expect(q.own).toBe(false); expect(m.teams[q.team].data.players.some((p) => p.no === q.assist!.no)).toBe(true); } } }
     expect(g).toBeGreaterThan(3); expect(a).toBeGreaterThan(0);
   });
 });

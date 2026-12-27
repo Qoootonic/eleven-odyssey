@@ -53,6 +53,7 @@ export class Hud {
       case 'goal': this.queue = []; this.timer = 0; this.say('ゴーーール！！', `${e.name}${e.own ? '（オウンゴール）' : ''}　${tn(e.team)}`, 'goal', 3, [m.teams[e.team].data.id]); break;
       case 'super': this.queue = []; this.timer = 0; this.say(SUPERS[e.move - 1], `${e.name}の必殺シュート`, `super s${e.move}`, 1.1); break;
       case 'offside': this.say('オフサイド', e.name); break;
+      case 'advantage': this.say('アドバンテージ', `${tn(e.team)}　プレー続行`, 'mini', 0.9); break;
       case 'foul': this.say('ファウル', e.name, '', 1); break;
       case 'card': this.say(e.color === 'yellow' ? 'イエローカード' : '退場', e.name, e.color, 1.5); break;
       case 'restart': if (e.kind !== 'kickoff') this.say(RESTART[e.kind], tn(e.team), e.kind === 'throwin' || e.kind === 'goalkick' ? 'mini' : '', e.kind === 'throwin' ? 0.8 : 1); break;

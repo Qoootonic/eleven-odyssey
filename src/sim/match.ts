@@ -293,6 +293,7 @@ export class Match {
       this.teams[this.poss].stats.poss += DT;
       this.possT = this.poss === poss ? this.possT + DT : 0;
       if (this.pass && (this.pass.t += DT) > 4) this.pass = null;
+      if (this.phase === 'play') this.watchAdv();
     }
     if (this.assist && b.owner >= 0 && b.owner !== this.assist.to) this.assist = null;
     this.holdT = b.held ? this.holdT + DT : 0;
@@ -310,11 +311,11 @@ export class Match {
     if (this.added >= 0 && this.clock >= base + this.added * 60 && this.phase !== 'goal') {
       // 攻撃の途中では少しだけ待つ
       const over = this.clock - base - this.added * 60;
-      const hot = (this.phase === 'play' && this.ball.x * this.dir[this.poss] > 24) || this.restart?.type === 'penalty' || this.next?.type === 'penalty' || this.ball.shotBy >= 0;
+      const hot = (this.phase === 'play' && this.ball.x * this.dir[this.poss] > 24) || this.restart?.type === 'penalty' || this.next?.type === 'penalty' || this.ball.shotBy >= 0 || !!this.adv;
       if (hot && over < 90) return;
       if (this.next?.type === 'penalty' || this.restart?.type === 'penalty') return;
       const [a, b] = this.teams.map((t) => t.stats.goals), more = this.half === 1 || this.half === 3 || (this.half === 2 && !!this.opts.extra && a === b);
-      this.phase = more ? 'halftime' : 'fulltime';
+      this.phase = more ? 'halftime' : 'fulltime'; this.adv = null; this.book();
       this.phaseT = 0;
       this.events.push({ type: 'whistle', kind: more ? 'half' : 'full' });
     }
@@ -964,22 +965,67 @@ export class Match {
   // ───────── 反則 ─────────
   stop(r: Restart, wait: number) {
     if (this.phase !== 'play' && this.phase !== 'ready') return;
+    this.adv = null; this.book();
     this.phase = 'dead'; this.phaseT = -wait; this.next = r; this.wiped = false;
     this.pass = null; this.offside = [];
     this.stoppage += 6;
   }
+  /** 流している反則。team は反則を受けた側、x・z は起きた場所、t はそれからの秒数 */
+  adv: { team: TeamId; name: string; by: TeamId; x: number; z: number; t: number } | null = null;
+  /** 流した反則のカード。次に止まった時に出す */
+  late: number[] = [];
+  book() { const l = this.late; if (!l?.length) return; this.late = []; for (const i of l) if (!this.p[i].off) this.card(this.p[i], 'yellow'); }
+  /** 反則を受けた側がそのまま攻められるなら、笛を吹かずに続ける。続けたら true */
+  advantage(p: Player, on: Player, sev: number): boolean {
+    const b = this.ball, t = on.team, d = this.dir[t];
+    if (this.noClock || this.phase !== 'play' || this.adv || on.x * d < -12) return false;
+    const near = (team: TeamId, skip: Player) => { let k: Player | null = null, m = 99; for (const q of this.mates(team)) if (q !== skip && !this.isGK(q) && q.st === 'run') { const e = hyp(q.x - b.x, q.z - b.z); if (e < m) (m = e), (k = q); } return [k, m] as const; };
+    const [, foe] = near(p.team, p), [mate, D] = near(t, on);
+    if (sev <= 0.4 && foe > 3 && b.owner === on.id) on.grace = 0.9; // 踏ん張って、自分で運び続ける
+    else if (mate && D < 7 && D < foe - 1.2) {
+      this.setState(on, 'down', 1.3); on.cool = 1.3;
+      const a = atan2(mate.z - b.z, mate.x - b.x), v = Math.min(9, 3 + D);
+      this.release(on, cos(a) * v, 0.4, sin(a) * v);
+      b.lastTouch = on.id; b.lastTeam = t; b.shotBy = -1; this.pass = null;
+      if (this.teams[t].human) { this.setCur(t, mate.id); this.ctrl[t].swCool = 0.6; }
+    } else return false;
+    if (p.st !== 'slide') this.setState(p, 'stagger', 0.7);
+    p.cool = Math.max(p.cool, 1);
+    this.poss = t;
+    this.adv = { team: t, name: p.info.name, by: p.team, x: on.x, z: on.z, t: 0 };
+    this.events.push({ type: 'advantage', team: t, name: on.info.name });
+    return true;
+  }
+  /** 流した後の見きわめ。すぐに相手へ渡ったら、元の反則に戻す */
+  watchAdv() {
+    const a = this.adv, b = this.ball;
+    if (!a) return;
+    a.t += DT;
+    if (b.shotBy >= 0) { this.adv = null; return; } // シュートまで行けた
+    const lost = b.owner >= 0 && this.p[b.owner].team !== a.team;
+    if (lost) this.recall(); else if (a.t > 1.8 && b.lastTeam === a.team) this.adv = null; // 持ち続けたか、味方へつないだ
+  }
+  /** 流した反則の場所へ戻して、フリーキックにする */
+  recall() {
+    const a = this.adv!;
+    this.ball.owner = -1; this.ball.held = false; this.ball.vx *= 0.3; this.ball.vz *= 0.3;
+    this.events.push({ type: 'whistle', kind: 'foul' }, { type: 'foul', team: a.by, name: a.name });
+    this.stop({ type: 'freekick', team: a.team, x: clamp(a.x, -HL + 0.5, HL - 0.5), z: clamp(a.z, -HW + 0.5, HW - 0.5), indirect: false, taker: -1 }, 1.4);
+  }
   foul(p: Player, on: Player, sev: number) {
     const t = this.teams[p.team], opp = on.team, d = this.dir[opp];
     t.stats.fouls++; this.stat(p).foul++;
-    this.setState(on, 'down', 1.3);
-    this.ball.owner = -1; this.ball.held = false;
-    this.ball.vx *= 0.3; this.ball.vz *= 0.3;
-    this.events.push({ type: 'whistle', kind: 'foul' }, { type: 'foul', team: p.team, name: p.info.name });
     // 決定機の阻止
     const ahead = this.p.filter((q) => q.team === p.team && q !== p && !q.off && !this.isGK(q) && q.x * d > on.x * d - 0.5).length;
     const dogso = ahead === 0 && on.x * d > 16 && Math.abs(on.z) < 18;
     const box = this.inBox(p.team, on.x, on.z);
     const roll = this.rng.next();
+    if (!box && !dogso && roll >= 0.03 * sev * sev && this.advantage(p, on, sev)) { if (roll < 0.42 * sev) this.late.push(p.id); this.stoppage += 4; return; }
+    this.adv = null;
+    this.setState(on, 'down', 1.3);
+    this.ball.owner = -1; this.ball.held = false;
+    this.ball.vx *= 0.3; this.ball.vz *= 0.3;
+    this.events.push({ type: 'whistle', kind: 'foul' }, { type: 'foul', team: p.team, name: p.info.name });
     if ((dogso && !box) || roll < 0.03 * sev * sev) this.card(p, 'red');
     else if (dogso || roll < 0.42 * sev) this.card(p, 'yellow');
     this.stoppage += 14;
@@ -1000,6 +1046,7 @@ export class Match {
     p.off = true; // 実際に消えるのは次の再開時（描画側で退場させる）
   }
   callOffside(p: Player) {
+    if (this.adv?.team === p.team) { this.recall(); return; }
     const t = this.teams[p.team];
     t.stats.offsides++;
     this.events.push({ type: 'whistle', kind: 'foul' }, { type: 'offside', team: p.team, name: p.info.name });
@@ -1039,6 +1086,7 @@ export class Match {
       const zc = b.ox * s > HL ? b.z : lerp(b.oz, b.z, u), yc = lerp(b.oy, b.y, u);
       const isGoal = Math.abs(zc) < GOAL_HW && yc < GOAL_H;
       if (isGoal && this.noDirect !== b.lastTeam) { this.goal(att, kick); return; }
+      if (this.adv && !isGoal) { this.recall(); return; }
       this.events.push({ type: 'whistle', kind: 'out' });
       const own = isGoal ? false : b.lastTeam === def;
       const side = b.z >= 0 ? 1 : -1;
@@ -1049,6 +1097,7 @@ export class Match {
       return;
     }
     if (Math.abs(b.z) > HW + 0.11) {
+      if (this.adv) { this.recall(); return; }
       this.events.push({ type: 'whistle', kind: 'out' });
       this.stop({ type: 'throwin', team: (1 - b.lastTeam) as TeamId, x: clamp(b.x, -HL + 1, HL - 1), z: Math.sign(b.z) * (HW + 0.15), indirect: false, taker: -1 }, 0.7);
     }
@@ -1069,7 +1118,7 @@ export class Match {
     this.gauge((1 - t) as TeamId, 0.18); this.gauge(t, 0.05);
     this.assist = null;
     this.events.push({ type: 'goal', team: t, name, own: og, ...(!og && this.ball.air && { air: this.ball.air }) }, { type: 'whistle', kind: 'start' });
-    this.phase = 'goal'; this.phaseT = 0; this.wiped = false;
+    this.phase = 'goal'; this.phaseT = 0; this.wiped = false; this.adv = null; this.book();
     this.stoppage += 30;
     this.pass = null; this.offside = [];
     this.ball.owner = -1; this.ball.shotBy = -1; this.ball.held = false;
@@ -1273,6 +1322,6 @@ export function thaw(s: string): Match {
   const d = JSON.parse(s) as Match, m = Object.assign(Object.create(Match.prototype) as Match, d);
   m.rng = new Rng(d.rng.s);
   // 前の版で保存した試合には無い項目
-  m.sp ??= [0, 0]; m.solo ??= [-1, -1]; m.callT ??= [0, 0]; m.ps ??= {}; m.ball.roll ??= ROLL; m.ball.sup ??= 0;
+  m.sp ??= [0, 0]; m.solo ??= [-1, -1]; m.callT ??= [0, 0]; m.ps ??= {}; m.adv ??= null; m.late ??= []; m.ball.roll ??= ROLL; m.ball.sup ??= 0;
   return m;
 }

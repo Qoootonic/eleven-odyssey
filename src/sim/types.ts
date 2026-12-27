@@ -194,6 +194,7 @@ export type MatchEvent =
   | { type: 'save'; name: string }
   | { type: 'restart'; kind: RestartType; team: TeamId }
   | { type: 'foul'; team: TeamId; name: string }
+  | { type: 'advantage'; team: TeamId; name: string }
   | { type: 'offside'; team: TeamId; name: string }
   | { type: 'card'; color: 'yellow' | 'red'; team: TeamId; name: string }
   | { type: 'sub'; team: TeamId; out: string; in: string }

@@ -1,5 +1,5 @@
 import { atan2, cos, pow, sin, sq } from './dmath.ts';
-import { GOAL_H, GRAV, HL, HW } from './const.ts';
+import { CROSS, GOAL_H, GRAV, HL, HW } from './const.ts';
 import { laneSafety } from './ai.ts';
 import type { Match } from './match.ts';
 import type { Kick, Player } from './types.ts';
@@ -56,6 +56,18 @@ function throughTarget(m: Match, p: Player, dx: number, dz: number, c: number, l
   return best;
 }
 
+/** センタリングの相手。押す長さが短いほど近い側、長いほど遠い側の、空いている味方。ゴール前に誰もいなければ -1 */
+function crossTarget(m: Match, p: Player, c: number): number {
+  const d = m.dir[p.team], line = m.offsideLine(p.team), sd = Math.sign(p.z) || 1; let best = -1, bs = -1e9;
+  for (const q of m.mates(p.team)) {
+    if (q === p || m.isGK(q) || q.x * d < HL - 21 || Math.abs(q.z) > 15 || hyp(q.x - p.x, q.z - p.z) < 8) continue;
+    const far = clamp((9 - q.z * sd) / 18, 0, 1);
+    const s = Math.min(1, m.nearest(p.team === 0 ? 1 : 0, q.x, q.z)[1] / 4) * 0.7 - Math.abs(far - clamp((c - CROSS) / (1 - CROSS), 0, 1)) * 0.7 - Math.max(0, HL - 13 - q.x * d) * 0.05 - Math.max(0, q.x * d + 6.5 - HL) * 0.12 - (q.x * d > Math.max(line, p.x * d) + 0.2 ? 2 : 0);
+    if (s > bs) (bs = s), (best = q.id);
+  }
+  return best;
+}
+
 /** (tx,tz) へ time 秒で落ちる浮き球 */
 function loft(m: Match, tx: number, tz: number, time: number, ty = 0.3): [number, number, number] {
   const b = m.ball;
@@ -98,14 +110,18 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
   const len = hyp(k.dx, k.dz) || 1, dx = k.dx / len, dz = k.dz / len;
   const human = m.teams[p.team].human;
   let to = k.target ?? -1;
-  if (to < 0) {
+  if (k.cross) to = crossTarget(m, p, k.c);
+  else if (to < 0) {
     if (kind === 'pass') to = pickTarget(m, p, dx, dz, (thr ? 6 : 9) + k.c * 28, 1.15, false, human);
     else if (kind === 'through') to = throughTarget(m, p, dx, dz, k.c, !!k.mod || k.c > 0.72);
     else to = pickTarget(m, p, dx, dz, (thr ? 14 : 24) + k.c * 32, 0.95, false);
   }
   const q = to >= 0 ? m.p[to] : null;
   let vx = 0, vy = 0, vz = 0, tx: number, tz: number;
-  if (!q) { // 受け手がいなければ、その方向のスペースへ
+  if (!q && k.cross) { // 誰もいなければ、ゴール前の空いた所へ
+    tx = (HL - 9) * d; tz = -Math.sign(b.z) * (k.c - 0.5) * 8;
+    [vx, vy, vz] = loft(m, tx, tz, 0.85 + hyp(tx - b.x, tz - b.z) * 0.024, 1.6);
+  } else if (!q) { // 受け手がいなければ、その方向のスペースへ
     const L = kind === 'long' ? 24 + k.c * 30 : 10 + k.c * 20;
     tx = b.x + dx * L; tz = b.z + dz * L;
     if (kind === 'long' || (kind === 'through' && k.mod)) [vx, vy, vz] = loft(m, tx, tz, 1 + L * 0.026);
@@ -131,10 +147,11 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
       tx = clamp(q.x + q.vx * T * f, -HL + 1, HL - 1); tz = clamp(q.z + q.vz * T * f, -HW + 1, HW - 1);
     }
     // 折り返し（クロス）は少し前に落とす
-    const cross = kind === 'long' && b.x * d > 26 && Math.abs(b.z) > 12 && q.x * d > 32;
-    if (cross) { tx = clamp(tx + d * 1, -HL + 3, HL - 3); T = Math.max(0.75, T * 0.85); }
+    const cross = k.cross || kind === 'long' && b.x * d > 26 && Math.abs(b.z) > 12 && q.x * d > 32;
+    if (k.cross) { tx = Math.min(tx * d, HL - 8.5) * d; tz = clamp(tz, -11, 11); T = Math.max(0.7, 0.62 + hyp(tx - b.x, tz - b.z) * 0.021); } // キーパーが出にくい所へ、速めに
+    else if (cross) { tx = clamp(tx + d * 1, -HL + 3, HL - 3); T = Math.max(0.75, T * 0.85); }
     let D = hyp(tx - b.x, tz - b.z) || 1;
-    if (kind === 'long' || thr) [vx, vy, vz] = loft(m, tx, tz, T, thr ? 0.9 : cross ? 1.9 : 0.6);
+    if (kind === 'long' || thr) [vx, vy, vz] = loft(m, tx, tz, T, thr ? 0.9 : cross ? k.cross ? 1.7 : 1.9 : 0.6);
     else {
       if (human && !head && !r) { // 相手の間を抜けるように、受け手が追いつける範囲で送る場所をずらす
         const X = tx - b.x, Z = tz - b.z; let bs = -1;

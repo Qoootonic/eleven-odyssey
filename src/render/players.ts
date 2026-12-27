@@ -37,7 +37,7 @@ interface Pose {
   head: number;
   out: [number, number]; // 足を外へ開く角度
 }
-interface Vis { face: number; ph: number; w: number; x: number; z: number; seen: boolean; /** ボールを見る首の向き */ look: number }
+interface Vis { face: number; ph: number; w: number; x: number; z: number; seen: boolean; /** ボールを見る首の向き */ look: number; /** キーパーの手をボールへ伸ばす強さと、その行き先。toss は手で投げている間 */ reach: number; hx: number; hy: number; hz: number; toss: boolean }
 
 export class PlayersView {
   group = new THREE.Group();
@@ -65,7 +65,7 @@ export class PlayersView {
     this.blobs = new THREE.InstancedMesh(new THREE.CircleGeometry(0.62, 18).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#0a2008', transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), N);
     this.blobs.frustumCulled = false; this.blobs.visible = false;
     this.group.add(this.blobs);
-    for (let i = 0; i < N; i++) { this.vis.push({ face: 0, ph: i * 1.3, w: 0, x: 0, z: 0, seen: false, look: 0 }); this.pos.push(new THREE.Vector3()); }
+    for (let i = 0; i < N; i++) { this.vis.push({ face: 0, ph: i * 1.3, w: 0, x: 0, z: 0, seen: false, look: 0, reach: 0, hx: 0, hy: 0, hz: 0, toss: false }); this.pos.push(new THREE.Vector3()); }
   }
 
   /** 画質「軽い」では、体を粗い形で描く */
@@ -115,6 +115,12 @@ export class PlayersView {
     const thrower = m.restart?.type === 'throwin' && m.restart.taker === p.id;
     switch (p.st) {
       case 'kick': {
+        if (v.toss) { // 手で投げる：後ろへ引いた腕を、下から前へ振る
+          const w = clamp(p.t / Math.max(0.05, p.dur - 0.2), 0, 1), f = clamp((p.t - p.dur + 0.2) / 0.14, 0, 1);
+          o.hip = 0.8; o.pitch = 0.2 + 0.25 * w; o.leg = [0.65 * w, -0.45 * w]; o.knee = [0.6, 0.5]; o.twist = -0.3 * w * (1 - f) + 0.3 * f;
+          o.arm = [0.5, -0.9 * w * (1 - f) + 1.7 * f]; o.abd = [0.5, 0.15]; o.elbow = [0.6, 0.15];
+          break;
+        }
         const hit = p.dur > 0 ? (p.dur - 0.2) / p.dur : 0.3; // 当たる瞬間
         const a = u < hit ? -0.2 - (u / hit) * 0.9 : -1.1 + Math.min(1, (u - hit) / 0.3 / (1 - hit)) * 2.35;
         o.leg = [-0.12, a]; o.knee = [0.25, u < hit ? 1.25 : clamp(1 - (u - hit) * 4, 0.05, 1)];
@@ -186,11 +192,27 @@ export class PlayersView {
       case 'dejected': o.head = 0.55; o.pitch = 0.16; o.arm = [0.25, 0.25]; o.abd = [0.55, 0.55]; o.elbow = [1.5, 1.5]; break;
       default:
         if (m.heading(p)) { const n = Math.abs(Math.sin(m.ball.headT * 7.5)); o.pitch = 0.1; o.head = -0.35 + (1 - n) * 0.35; o.abd = [0.95, 0.95]; o.elbow = [0.7, 0.7]; }
-        else if (m.ball.held && m.ball.owner === p.id) { o.arm = [1.05, 1.05]; o.abd = [-0.08, -0.08]; o.elbow = [0.55, 0.55]; }
+        else if (m.ball.held && m.ball.owner === p.id) { o.pitch += 0.04; o.twist *= 0.4; }
         else if (m.isGK(p) && sp < 2.5 && hyp(m.ball.x - p.x, m.ball.z - p.z) < 32) { o.hip = 0.82; o.pitch = 0.3; o.leg = [0.4, 0.4]; o.knee = [0.55, 0.55]; o.arm = [0.6, 0.6]; o.abd = [0.55, 0.55]; o.elbow = [0.7, 0.7]; }
     }
     if (thrower) { o.arm = [2.9, 2.9]; o.abd = [0, 0]; o.elbow = [0.35, 0.35]; if (p.st === 'kick') { o.pitch = 0.25; o.leg = [0.2, -0.3]; o.twist = 0; } }
     return o;
+  }
+
+  /** キーパーの手の行き先を決める。持っている時はボールの両わき、飛んで来る時は体の前を通る所 */
+  private hands(m: Match, p: Player, v: Vis, x: number, z: number, alpha: number, dt: number) {
+    const b = m.ball, held = b.held && b.owner === p.id, bx = b.ox + (b.x - b.ox) * alpha, by = b.oy + (b.y - b.oy) * alpha + 0.17, bz = b.oz + (b.z - b.oz) * alpha;
+    let on = false;
+    if (held) { on = true; v.hx = bx; v.hy = by; v.hz = bz; }
+    else if (b.owner < 0 && (p.st === 'run' || p.st === 'dive') && m.inBox(p.team, p.x, p.z) && b.lastTouch !== p.id) {
+      const vx = (b.x - b.ox) * 60, vy = (b.y - b.oy) * 60, vz = (b.z - b.oz) * 60, w = vx * vx + vz * vz, t = w > 9 ? ((x - bx) * vx + (z - bz) * vz) / w : -1;
+      if (t > -0.03 && t < (p.st === 'dive' ? 0.6 : 0.42)) {
+        const s = Math.max(0, t - 0.35 / Math.sqrt(w)), hx = bx + vx * s, hy = Math.max(0.17, by + vy * s - 6 * s * s), hz = bz + vz * s; // 体の少し手前で受ける
+        if (hyp(hx - x, hz - z) < 2.4 && hy < 3.2) { on = true; const k = v.reach < 0.05 ? 1 : 1 - Math.exp(-25 * dt); v.hx += (hx - v.hx) * k; v.hy += (hy - v.hy) * k; v.hz += (hz - v.hz) * k; }
+      }
+    }
+    v.reach += ((on ? 1 : 0) - v.reach) * (1 - Math.exp(-(on ? 18 : 9) * dt));
+    v.toss = p.st === 'kick' && (held ? p.kick?.kind === 'pass' : v.toss);
   }
 
   update(m: Match, alpha: number, dt: number, time: number) {
@@ -201,6 +223,7 @@ export class PlayersView {
       L.compose(pv.set(x, y, z), q.setFromEuler(e.set(rx, ry, rz)), one);
       return out.multiplyMatrices(parent, L);
     };
+    const inv = new THREE.Matrix4(), tg = new THREE.Vector3(), up = new THREE.Vector3(), ax = new THREE.Vector3(), M1 = new THREE.Matrix4(), M2 = new THREE.Matrix4(), qk = new THREE.Quaternion();
     const zero = new THREE.Matrix4().makeScale(0, 0, 0), { at, bone } = this.body;
     const off = (a: string, b: string, k: 'x' | 'y' | 'z') => at[b][k] - at[a][k];
     const len = (a: string, b: string) => -at[a].distanceTo(at[b]);
@@ -234,7 +257,13 @@ export class PlayersView {
       this.pos[i].set(x, y, z);
       this.blobs.setMatrixAt(i, L.makeScale(p?.st === 'slide' || p?.st === 'down' || p?.st === 'dive' || p?.st === 'dhead' || p?.st === 'over' ? 1.6 : 1.15, 1, 0.85).setPosition(x + 0.15, 0.025, z));
 
+      const gk = !!p && m.isGK(p);
+      if (gk) this.hands(m, p, v, x, z, alpha, dt); else v.reach = 0;
       const o = this.pose(m, p, v, v.w, time, i);
+      if (gk && v.reach > 0.02 && p.st === 'run') { // 低い球には、ひざを曲げて体ごとかがむ
+        const l = clamp((1.15 - v.hy) / 0.95, 0, 1) * v.reach;
+        o.hip -= 0.24 * l; o.pitch += 0.5 * l; o.leg = [o.leg[0] + 0.55 * l, o.leg[1] + 0.2 * l]; o.knee = [o.knee[0] + 0.85 * l, o.knee[1] + 0.8 * l];
+      }
       R.compose(pv.set(x, y * SCALE, z), q.setFromEuler(e.set(0, Math.PI / 2 - v.face, 0)), one.setScalar(this.size[i])); one.set(1, 1, 1);
       node(B, R, 0, o.hip, 0, o.pitch, 0, o.roll);
       bone(i, 'pelvis', B);
@@ -249,11 +278,24 @@ export class PlayersView {
       bone(i, 'neck', A);
       node(C, A, 0, off('neck', 'head', 'y'), off('neck', 'head', 'z'), o.head * 0.7 + down, v.look * 0.65, 0);
       bone(i, 'head', C);
+      if (v.reach > 0.02) inv.copy(T).invert();
       for (let j = 0; j < 2; j++) {
         const s = j ? -1 : 1, u = `uarm${j}`, f = `farm${j}`, t = `thigh${j}`, h = `shin${j}`;
-        node(A, T, off('torso', u, 'x'), off('torso', u, 'y'), off('torso', u, 'z'), -o.arm[j], 0, s * o.abd[j]);
+        let bend = o.elbow[j];
+        if (v.reach > 0.02) { // 手のひらがボールに届くよう、肩とひじの角度を逆算する
+          const a = -len(u, f), c = -len(f, `hand${j}`) + 0.07, sx = off('torso', u, 'x'), sy = off('torso', u, 'y'), sz = off('torso', u, 'z');
+          tg.set(v.hx, v.hy, v.hz).applyMatrix4(inv); tg.x += s * 0.115; tg.x -= sx; tg.y -= sy; tg.z -= sz; // ボールの両わき
+          const D = clamp(tg.length(), 0.12, a + c - 0.005); tg.normalize();
+          const th = Math.acos(clamp((D * D - a * a - c * c) / (2 * a * c), -1, 1)), hy = -(a + c * Math.cos(th)) / D, hz = (c * Math.sin(th)) / D;
+          up.set(s * 0.75, -0.8, -0.35).addScaledVector(tg, -(s * 0.75 * tg.x - 0.8 * tg.y - 0.35 * tg.z)).normalize(); // ひじの向き：外・下
+          ax.crossVectors(tg, up);
+          M1.makeBasis(ax, tg, up); M2.set(1, 0, 0, 0, 0, hy, hz, 0, 0, -hz, hy, 0, 0, 0, 0, 1);
+          qk.setFromRotationMatrix(M1.multiply(M2));
+          q.setFromEuler(e.set(-o.arm[j], 0, s * o.abd[j])).slerp(qk, v.reach);
+          A.multiplyMatrices(T, L.compose(pv.set(sx, sy, sz), q, one)); bend += (th - bend) * v.reach;
+        } else node(A, T, off('torso', u, 'x'), off('torso', u, 'y'), off('torso', u, 'z'), -o.arm[j], 0, s * o.abd[j]);
         bone(i, u, A);
-        node(C, A, 0, len(u, f), 0, -o.elbow[j], 0, 0); bone(i, f, C);
+        node(C, A, 0, len(u, f), 0, -bend, 0, 0); bone(i, f, C);
         node(A, C, 0, len(f, `hand${j}`), 0, 0, 0, 0); bone(i, `hand${j}`, A);
         node(A, B, off('pelvis', t, 'x'), off('pelvis', t, 'y'), 0, -o.leg[j] - (p?.st === 'down' ? 0 : o.pitch), 0, s * (0.045 + o.out[j]));
         bone(i, t, A);

@@ -485,3 +485,32 @@ describe('スルーパス', () => {
     expect(aim).toBeGreaterThan(18); expect(got).toBeGreaterThan(17);
   });
 });
+
+describe('センタリングとキーパー', () => {
+  const wing = (press: number, mx = 1, x = 40) => {
+    const m = open(mk(true, 4)); give(m, 7, x, 25); m.p[7].face = 0; m.ctrl[0].cur = 7;
+    Object.assign(m.p[10], { x: 42, ox: 42, z: 0, oz: 0 }); Object.assign(m.p[14], { x: 47, ox: 47, z: -8, oz: -8 }); Object.assign(m.p[15], { x: 47, ox: 47, z: 8, oz: 8 });
+    let top = 0, long = false;
+    for (let i = 0; i < 75; i++) { m.step([pad({ mx, pass: i < press }), null]); long ||= m.pass?.kind === 'long'; top = Math.max(top, m.ball.y); }
+    return { top, long };
+  };
+  it('サイドでパスを長押しすると、浮いたセンタリングになる。軽く押す、後ろへ倒す、中盤ではふつうのパス', () => {
+    const c = wing(24); expect(c.long).toBe(true); expect(c.top).toBeGreaterThan(2);
+    for (const r of [wing(5), wing(24, -1), wing(24, 1, 5)]) expect(r.long).toBe(false);
+  });
+  it('遠くからのシュートには、すぐ飛ばずに足で寄り、近づいてから飛ぶ', () => {
+    for (let s = 1; s < 12; s++) {
+      const m = open(mk(false, s)), k = m.p[m.teams[1].gk]; m.p.forEach((p) => { if (p.team === 1 && p !== k) p.x = -40; });
+      Object.assign(k, { x: 50, ox: 50, z: 0, oz: 0 }); Object.assign(m.ball, { x: 24, ox: 24, z: 0, oz: 0, y: 0.5, vx: 27, vy: 5, vz: 2.8, owner: -1, shotBy: 10, lastTouch: 10, lastTeam: 0 });
+      for (let i = 0; i < 90 && m.phase === 'play'; i++) { m.step([null, null]); if (k.st === 'dive') { expect(50 - m.ball.x).toBeLessThan(16); break; } if (i < 12) expect(Math.abs(k.vz)).toBeLessThan(1.5); }
+    }
+  });
+  it('横に飛んで捕ったボールは手の先にあり、起きると胸の前へ来る', () => {
+    const m = open(mk()), k = m.p[m.teams[1].gk]; Object.assign(k, { x: 50, ox: 50, z: 0, oz: 0, face: Math.PI, think: 9 });
+    m.gain(k); m.ball.held = true; m.setState(k, 'dive', 1.05); k.t = 0.4; k.diveZ = 1; m.ball.y = 0.4;
+    for (let i = 0; i < 20; i++) m.step([null, null]);
+    expect(m.ball.y).toBeLessThan(0.6); expect(m.ball.z - k.z).toBeGreaterThan(0.9);
+    for (let i = 0; i < 60; i++) m.step([null, null]);
+    expect(m.ball.held).toBe(true); expect(m.ball.y).toBeGreaterThan(1.2); expect(Math.hypot(m.ball.x - k.x, m.ball.z - k.z)).toBeLessThan(0.6);
+  });
+});

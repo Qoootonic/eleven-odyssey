@@ -14,3 +14,6 @@ export const GRAV = 12.5; // テンポ重視で少し重め
 export const ROLL = 4.6; // 転がりの減速
 export const CHARGE_TIME = 0.7; // 長押しで最大になるまで
 export const MAX_SUBS = 5;
+
+/** パスの長押しが、これより強いとセンタリングになる（サイドの深い所だけ） */
+export const CROSS = 0.3;

@@ -1,5 +1,5 @@
 import { atan2, cos, exp, sin } from './dmath.ts';
-import { BOX_D, BOX_HW, CHARGE_TIME, CIRCLE, DT, GOAL_H, GOAL_HW, HL, HW, MAX_SUBS, ROLL, SPOT } from './const.ts';
+import { BOX_D, BOX_HW, CHARGE_TIME, CIRCLE, CROSS, DT, GOAL_H, GOAL_HW, HL, HW, MAX_SUBS, ROLL, SPOT } from './const.ts';
 import { newBall, predict, stepBall, type PathPt } from './ball.ts';
 import { fitness, FORMATIONS, reassign, type Slot } from './formations.ts';
 import { DEFAULT_TACTICS, emptyPad } from './types.ts';
@@ -556,7 +556,12 @@ export class Match {
     b.head = -1;
   }
   kickBtn(p: Player, btn: Btn, pow: number, dx: number, dz: number, aim: number, mod?: number, t?: number) {
-    const kind: KickKind = btn === 'shoot' ? 'shot' : btn;
+    const kind: KickKind = btn === 'shoot' ? 'shot' : btn, d = this.dir[p.team];
+    // サイドの深い所では、パスの長押しとロングパスがセンタリングになる。後ろへ倒している時はふつうのパス
+    if ((kind === 'long' || (kind === 'pass' && pow >= CROSS && mod !== 3)) && p.x * d > 22 && Math.abs(p.z) > 11 && (dx * d > -0.5 || p.x * d > HL - 5)) {
+      this.startKick(p, { kind: 'long', cross: true, c: pow, dx, dz, t: t ?? 0.08 });
+      return;
+    }
     this.startKick(p, { kind, c: pow, dx, dz, t: t ?? (kind === 'shot' ? 0.12 : 0.05), aimZ: kind === 'shot' && aim ? aim * 3.25 : undefined, ...(mod && { mod }) });
   }
   startKick(p: Player, k: Kick) {
@@ -713,7 +718,10 @@ export class Match {
     if (o) {
       const sp = hyp(o.vx, o.vz), fx = cos(o.face), fz = sin(o.face);
       if (b.held) {
-        b.x = o.x + fx * 0.38; b.z = o.z + fz * 0.38; b.y = 1.05 + o.y; b.vx = b.vy = b.vz = 0;
+        // 胸の前で抱える。横に飛んで捕った時は、伸ばした手の先から、起き上がりながら胸へ引き寄せる
+        const lie = o.st === 'dive' ? clamp((o.dur - o.t) / 0.25, 0, 1) * Math.min(1, Math.abs(o.diveZ) * 1.15) : 0, k = 1 - exp(-20 * DT);
+        const hx = lerp(fx * 0.43, fx * 0.3, lie), hz = lerp(fz * 0.43, Math.sign(o.diveZ || 1) * 1.45, lie);
+        b.x = o.x + lerp(b.x - o.x, hx, k); b.z = o.z + lerp(b.z - o.z, hz, k); b.y += (lerp(1.4, 0.3, lie) + o.y - b.y) * k; b.vx = b.vy = b.vz = 0;
         return;
       }
       // 足が前へ出た時に押し出し、転がった球に追いつく。小走りは1歩ごと、ダッシュは2歩ごとに触る

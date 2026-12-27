@@ -31,7 +31,7 @@ export function keeperStep(m: Match, g: Player) {
       if (Math.abs(zg) < GOAL_HW + 1.3 && yc < 3.4) {
         const a = m.attr(g, 'def'), sk = human ? 0.02 : m.teams[g.team].skill.react;
         if (g.react < 0) {
-          g.react = 0.2 - 0.09 * a + sk + m.rng.range(0, 0.07) + (!b.sup && Math.abs(b.az) > 9 ? 0.08 : 0); // 大きく曲がる球は読みにくい
+          g.react = 0.2 - 0.09 * a + sk + m.rng.range(0, 0.07) + (!b.sup && Math.abs(b.az) > 9 ? 0.08 : 0) + (b.shotBy >= 0 ? clamp((hyp(b.x - g.x, b.z - g.z) - 13) * 0.013, 0, 0.2) : 0); // 大きく曲がる球は読みにくい。遠くからの球は、見きわめてから動く
           if (g.think === -9) { // PK：読みで飛ぶ
             g.think = 0; g.react = 0.05;
             const pad = c.prev;
@@ -44,7 +44,7 @@ export function keeperStep(m: Match, g: Player) {
         if (g.react <= 0) {
           const left = Math.max(0.12, t);
           if (g.offX || need > 0.75 || yc > 2.1) {
-            if (need / left > 3.2 || left < 0.42 || g.offX) {
+            if (left < (need > 1.8 ? 0.52 : 0.42) || g.offX) { // 早くから飛ばず、足で寄ってから飛ぶ
               const sp = clamp(need / left, 2, 5.6 + 1.9 * a);
               m.setState(g, 'dive', 1.05);
               g.vz = Math.sign(dz) * sp; g.vx = 0;
@@ -53,7 +53,7 @@ export function keeperStep(m: Match, g: Player) {
               return;
             }
           }
-          g.tx = g.x; g.tz = g.z + dz; g.sprint = true;
+          g.tx = g.x; g.tz = g.z + dz; g.sprint = need > 1.6;
         } else { g.tx = g.x; g.tz = g.z; }
         return;
       }
@@ -112,7 +112,7 @@ export function tryKeeper(m: Match): boolean {
         m.events.push({ type: 'save', name: g.info.name });
       }
     }
-    const hold = !b.sup && m.rng.next() < m.wx.grip * (shot ? 0.95 - stretch * 0.6 - Math.max(0, v - 17) * 0.05 + a * 0.15 : 0.95 - stretch * 0.3);
+    const hold = !b.sup && m.rng.next() < m.wx.grip * (shot ? 1 - stretch * 0.5 - Math.max(0, v - 18) * 0.032 + a * 0.15 : 0.95 - stretch * 0.3);
     if (hold) {
       m.gain(g);
       if (dive && m.phase === 'play') m.setState(g, 'dive', 1.05), (g.t = 0.6);

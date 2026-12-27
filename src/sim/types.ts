@@ -84,6 +84,8 @@ export interface Kick {
   sup?: number;
   /** 蹴り方。シュートは 1 ループ、2 コントロール、3 強く。パスは 3 強く、スルーはどれでも浮き球 */
   mod?: number;
+  /** センタリング */
+  cross?: boolean;
   air?: Air;
 }
 

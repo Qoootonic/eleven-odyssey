@@ -6,7 +6,7 @@ import { clamp, hyp } from '../sim/util.ts';
 import { PlayersView } from './players.ts';
 import { flagUrl } from '../data/flags.ts';
 import type { DayTime } from '../save.ts';
-import type { Weather } from '../sim/types.ts';
+import type { Restart, Weather } from '../sim/types.ts';
 import type { Level } from './quality.ts';
 import type { ReplayPlayer } from './replay.ts';
 import type { Nets } from './net.ts';
@@ -53,6 +53,10 @@ export class View {
   private look = new THREE.Vector3();
   private zoom = 0;
   private match: Match | null = null;
+  /** フリーキックとPKで、キッカーの後ろからゴールを見る視点。k は切り替わり具合（0〜1） */
+  private back = { k: 0, r: null as Restart | null, x: 0, z: 0, d: 1, on: false };
+  /** キッカーの後ろから見ている間の、攻める向き（1か-1）。ふつうの視点なら 0 */
+  get turned() { return this.back.on && !this.show ? this.back.d : 0; }
   private time = 0;
   /** タイトル画面などでゆっくり回り込む */
   attract = false;
@@ -226,8 +230,12 @@ export class View {
     if (hitNet) { tx = Math.sign(bx) * (HL - 3); tz = bz * 0.6 + 0.5; }
     // セットプレーではキッカーとゴール前を一緒に映す
     const r = m.phase === 'ready' ? m.restart : null, gx = r ? HL * m.dir[r.team] : 0;
+    this.behind(m, r, dt);
     const wide = !!r && (r.type === 'corner' || (r.type === 'freekick' && Math.abs(gx - r.x) < 36));
-    if (wide) { tx = clamp((bx + gx) / 2, -HL + 12, HL - 12); tz = bz * 0.42 + 1; }
+    if (wide) { tx = clamp((bx + gx) / 2, -HL + 12, HL - 12); 
+      // 手前のサイドから蹴る時も、キッカーが画面の下に隠れないようにする
+      const h = 24 - this.zoom * 12, D = 34 - this.zoom * 17, low = D - h / Math.tan(Math.min(1.5, Math.atan((h - 0.8) / D) + (this.cam.fov * Math.PI) / 360));
+      tz = Math.max(bz * 0.42 + 1, bz - low + 4); }
     const k = cut || m.noClock && !m.noOffside ? 1 : 1 - Math.exp(-(sc ? 3 : hitNet ? 5 : 4.2 + Math.max(0, near - 0.86) * 8) * dt);
     this.look.x += (tx - this.look.x) * k; this.look.z += (tz - this.look.z) * k;
     const me = m.solo[0] >= 0 && m.phase === 'play' && !m.p[m.solo[0]].off ? m.p[m.solo[0]] : null;
@@ -242,6 +250,11 @@ export class View {
     const w = this.wide * this.wide * (3 - 2 * this.wide), mix = (a: number, c: number) => a + (c - a) * w;
     this.cam.position.set(mix(this.look.x + sway, Math.sin(this.time * 0.2) * 9), mix(h, 31), mix(this.look.z + dist, 82));
     this.cam.lookAt(mix(this.look.x, 0), mix(up, 5), mix(this.look.z, -22));
+    if (this.back.k > 0.001 && !show && w < 0.01) {
+      const q = this.back, gx = HL * q.d, D = hyp(gx - q.x, q.z), fx = (gx - q.x) / D, fz = -q.z / D, e = q.k * q.k * (3 - 2 * q.k), a = this.cam.position.clone();
+      const p = new THREE.Vector3(q.x - fx * 11.5 - fz * 2.2, 4.6, q.z - fz * 11.5 + fx * 2.2), from = new THREE.Vector3(this.look.x, up, this.look.z), to = new THREE.Vector3(q.x + fx * D * 0.8, 4.6 - (D * 0.8 + 11.5) * 0.14, q.z + fz * D * 0.8); // 手前のボールから、奥のゴールまで入る角度
+      this.cam.position.copy(a.lerp(p, e)); this.cam.lookAt(from.lerp(to, e));
+    }
     if (show) this.replayCam(show, bx, by, bz, dt); else if (this.shown) { this.shown = null; this.look.set(tx, 0, tz); }
     this.fall.update(this.time, this.look, this.gl.domElement.height, this.cam.fov);
     // 会場を見渡す時は影の範囲も広げる
@@ -253,6 +266,17 @@ export class View {
     this.gl.render(this.scene, this.cam);
   }
 
+  private behind(m: Match, r: Restart | null, dt: number) {
+    const q = this.back, on = !!r && !this.attract && !this.show && (r.type === 'penalty' || (r.type === 'freekick' && r.x * m.dir[r.team] > 12 && hyp(HL - r.x * m.dir[r.team], r.z) < 38));
+    if (on) {
+      if (q.r !== r || q.k < 0.5) Object.assign(q, { r, x: r!.x, z: r!.z, d: m.dir[r!.team], k: 1 });
+      q.on = true; q.k = 1;
+      return;
+    }
+    // 打った後は、止まるか入るまで後ろから見せる。パスやクロスなら、すぐ元の視点へ戻す
+    if (q.on && !(m.phase === 'play' && m.ball.shotBy >= 0 && m.ball.owner < 0 && m.phaseT < 2) && !(m.phase === 'goal' && m.phaseT < 0.7)) q.on = false;
+    if (!q.on) q.k = m.phase === 'ready' ? 0 : Math.max(0, q.k - dt / 0.6);
+  }
   private rl = new THREE.Vector3();
   private rp = new THREE.Vector3();
   /** リプレイの視点。タッチライン際、ゴール裏、シュートの後ろを順に使う */

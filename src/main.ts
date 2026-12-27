@@ -823,7 +823,7 @@ function netFrame(dt: number, now: number) {
   const g = net!, l = online.link;
   slow = 0;
   acc = Math.min(0.25, acc + dt * PACE * g.ls.rate());
-  const read = () => (ui.open || g.paused ? emptyPad() : readPad());
+  const read = () => (ui.open || g.paused ? emptyPad() : turn(readPad()));
   let moved = false;
   while (acc >= DT) {
     g.ls.sample(read);
@@ -898,10 +898,21 @@ touch.onPause = () => pause();
 let last = performance.now(), acc = 0;
 let drawDt = 0;
 let hold = false; // メニューで押したボタンが試合に伝わらないよう、離すまで無視する
+/** キッカーの後ろから見ている間は、画面で見た向きを、ピッチの向きに読み替える。元の視点に戻った時、倒したままのスティックは離すか倒し直すまで向きを変えない */
+const grips = [0, 1].map(() => ({ t: 0, x: 0, z: 0, held: false }));
+function turn(p: Pad, i = 0): Pad {
+  const g = grips[i], want = view.turned, l = Math.hypot(p.mx, p.mz);
+  if (want !== g.t) {
+    if (want || l < 0.25 || (g.held && (p.mx * g.x + p.mz * g.z) / l < 0.7)) { g.t = want; g.held = false; }
+    else if (!g.held) { g.held = true; g.x = p.mx / l; g.z = p.mz / l; }
+  } else g.held = false;
+  if (g.t) [p.mx, p.mz] = [-p.mz * g.t, p.mx * g.t];
+  return p;
+}
 function readPads(): [Pad, Pad] {
   const l = input.read2(), any = l.some((p) => p.pass || p.shoot || p.through || p.long);
   if (hold && any) for (const p of l) p.pass = p.shoot = p.through = p.long = false; else hold = false;
-  return l;
+  return [turn(l[0]), turn(l[1], 1)];
 }
 let goalNote = { title: '', note: '' };
 /** 1ステップごとの録画と、ゴールの後のリプレイ */
@@ -985,11 +996,11 @@ function tick(now: number) {
     while (acc >= DT && !paused) {
       acc -= DT;
       const was = match.phase;
-      if (pk) pk.step([readPad(), null]);
-      else if (drill) drill.step(readPad());
+      if (pk) pk.step([turn(readPad()), null]);
+      else if (drill) drill.step(turn(readPad()));
       else if (!live || game.mode === 'coach') match.step([null, null]);
       else if (game.mode === 'duo') match.step(readPads());
-      else match.step([readPad(), null]);
+      else match.step([turn(readPad()), null]);
       if (live) stepped(was);
       else if (match.phase === 'halftime') match.nextHalf();
       else if (match.phase === 'fulltime') { demo(); break; }
@@ -999,7 +1010,7 @@ function tick(now: number) {
   }
   if (pk && live && !ui.open) {
     const n = Math.max(5, pk.results[0].length, pk.results[1].length), row = (t: 0 | 1) => `<div class="${pk!.team === t ? 'now' : ''}">${flagImg(match.teams[t].data.id)}<b>${esc(match.teams[t].data.code)}</b><span class="pkm">${marks(pk!.results[t].slice(-5), n > 5 ? 0 : 5)}</span></div>`;
-    hud.panel(`${row(0)}${row(1)}<p>${pk.team === side() ? '上下に倒して狙い、シュートを長押しして離す' : '蹴られる瞬間に、上か下へ倒して飛ぶ'}</p>`);
+    hud.panel(`${row(0)}${row(1)}<p>${pk.team === side() ? '左右に倒して狙い、シュートを長押しして離す' : '蹴られる瞬間に、左か右へ倒して飛ぶ'}</p>`);
     if (pk.winner >= 0) pkEnd();
   }
   if (drill && live && !ui.open) {

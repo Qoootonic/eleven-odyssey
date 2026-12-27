@@ -487,8 +487,8 @@ describe('スルーパス', () => {
 });
 
 describe('センタリングとキーパー', () => {
-  const wing = (press: number, mx = 1, x = 40) => {
-    const m = open(mk(true, 4)); give(m, 7, x, 25); m.p[7].face = 0; m.ctrl[0].cur = 7;
+  const wing = (press: number, mx = 1, x = 40, face = 0) => {
+    const m = open(mk(true, 4)); give(m, 7, x, 25); m.p[7].face = face; m.ctrl[0].cur = 7;
     Object.assign(m.p[10], { x: 42, ox: 42, z: 0, oz: 0 }); Object.assign(m.p[14], { x: 47, ox: 47, z: -8, oz: -8 }); Object.assign(m.p[15], { x: 47, ox: 47, z: 8, oz: 8 });
     let top = 0, long = false;
     for (let i = 0; i < 75; i++) { m.step([pad({ mx, pass: i < press }), null]); long ||= m.pass?.kind === 'long'; top = Math.max(top, m.ball.y); }
@@ -496,6 +496,7 @@ describe('センタリングとキーパー', () => {
   };
   it('サイドでパスを長押しすると、浮いたセンタリングになる。軽く押す、後ろへ倒す、中盤ではふつうのパス', () => {
     const c = wing(24); expect(c.long).toBe(true); expect(c.top).toBeGreaterThan(2);
+    expect(wing(24, 0, 40, Math.PI).long).toBe(true); // 後ろ向きに立っていても、倒していなければ上げる
     for (const r of [wing(5), wing(24, -1), wing(24, 1, 5)]) expect(r.long).toBe(false);
   });
   it('遠くからのシュートには、すぐ飛ばずに足で寄り、近づいてから飛ぶ', () => {

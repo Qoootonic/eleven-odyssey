@@ -451,7 +451,7 @@ export class Match {
         this.startSuper(p, stick && Math.abs(pad.mz) > 0.3 ? Math.sign(pad.mz) : g.z > 0 ? -1 : 1);
         return;
       }
-      this.kickBtn(p, btn, pow, cos(a), sin(a), stick ? pad.mz : 0, mod);
+      this.kickBtn(p, btn, pow, cos(a), sin(a), stick ? pad.mz : 0, mod, undefined, stick && cos(a) * this.dir[t] < -0.5);
     }
 
     // 移動
@@ -555,10 +555,10 @@ export class Match {
     if (b.head >= 0) this.ctrl[this.p[b.head].team].headCool = 1.2;
     b.head = -1;
   }
-  kickBtn(p: Player, btn: Btn, pow: number, dx: number, dz: number, aim: number, mod?: number, t?: number) {
+  kickBtn(p: Player, btn: Btn, pow: number, dx: number, dz: number, aim: number, mod?: number, t?: number, back = false) {
     const kind: KickKind = btn === 'shoot' ? 'shot' : btn, d = this.dir[p.team];
     // サイドの深い所では、パスの長押しとロングパスがセンタリングになる。後ろへ倒している時はふつうのパス
-    if ((kind === 'long' || (kind === 'pass' && pow >= CROSS && mod !== 3)) && p.x * d > 22 && Math.abs(p.z) > 11 && (dx * d > -0.5 || p.x * d > HL - 5)) {
+    if ((kind === 'long' || (kind === 'pass' && pow >= CROSS && mod !== 3)) && p.x * d > 22 && Math.abs(p.z) > 11 && !back) {
       this.startKick(p, { kind: 'long', cross: true, c: pow, dx, dz, t: t ?? 0.08 });
       return;
     }

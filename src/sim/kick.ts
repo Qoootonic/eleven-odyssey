@@ -27,6 +27,35 @@ export function pickTarget(m: Match, p: Player, dx: number, dz: number, want: nu
   return best;
 }
 
+/** スルーパスを置く場所。受け手が相手より先に着けて、途中で切られにくく、守備の裏になる所を探す */
+export function throughSpot(m: Match, p: Player, q: Player, c: number, loftOn: boolean) {
+  const b = m.ball, d = m.dir[p.team], R = b.roll, pref = loftOn ? 8 + Math.max(0, c - 0.6) * 12 : 7 + c * 13, line = m.offsideLine(p.team), fast = m.maxSpeed(q, true) * 0.94;
+  const ra = atan2(q.vz * 0.35 + (Math.abs(q.z) > 24 ? 0 : -q.z * 0.03), d * 8), foes = m.mates(p.team === 0 ? 1 : 0);
+  const best = { score: -1e9, x: q.x, z: q.z, run: 1 };
+  for (const lead of [4.5, pref - 3, pref, pref + 4]) for (const o of [0, 0.35, -0.35, 0.75, -0.75]) {
+    const x = clamp(q.x + cos(ra + o) * lead, -HL + 2, HL - 4), z = clamp(q.z + sin(ra + o) * lead, -HW + 2, HW - 2);
+    const L = hyp(x - q.x, z - q.z), ahead = L > 0 ? (q.vx * (x - q.x) + q.vz * (z - q.z)) / L : 0;
+    const t = Math.max(0.5, L / fast + 0.32 - clamp(ahead, 0, 8) * 0.03), D = hyp(x - b.x, z - b.z);
+    let first = 9; for (const f of foes) first = Math.min(first, hyp(x - f.x - f.vx * 0.2, z - f.z - f.vz * 0.2) / 8 + (m.isGK(f) ? 0.2 : 0.3));
+    const score = clamp(first - t, -1, 0.2) * 0.9 + Math.min(0.6, laneSafety(m, p.team, b.x, b.z, x, z, clamp(D / t + (R * t) / 2, 9, 27), loftOn || D > 34)) * 2.6 // 十分に安全なら、それ以上は深さを優先する
+      + (x * d > line + 1 ? 0.45 : 0) - Math.abs(lead - pref) * 0.03 - Math.abs(o) * 0.15;
+    if (score > best.score) Object.assign(best, { score, x, z, run: t });
+  }
+  return best;
+}
+/** スルーパスの受け手。倒した方向の近くで、いちばん裏へ抜けられそうな味方 */
+function throughTarget(m: Match, p: Player, dx: number, dz: number, c: number, loftOn: boolean): number {
+  const a = atan2(dz, dx), d = m.dir[p.team], line = m.offsideLine(p.team); let best = -1, bs = -1e9;
+  for (const q of m.mates(p.team)) {
+    if (q === p || m.isGK(q)) continue;
+    const da = Math.abs(angDiff(atan2(q.z - p.z, q.x + 6 * d - p.x), a)), D = hyp(q.x - p.x, q.z - p.z);
+    if (da > 1.1 || D > 42) continue;
+    const s = throughSpot(m, p, q, c, loftOn).score * 0.9 - sq(da / 0.5) - (q.x * d > line + 0.2 ? 2 : 0) - Math.max(0, D - 26) * 0.03;
+    if (s > bs) (bs = s), (best = q.id);
+  }
+  return best;
+}
+
 /** (tx,tz) へ time 秒で落ちる浮き球 */
 function loft(m: Match, tx: number, tz: number, time: number, ty = 0.3): [number, number, number] {
   const b = m.ball;
@@ -71,7 +100,7 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
   let to = k.target ?? -1;
   if (to < 0) {
     if (kind === 'pass') to = pickTarget(m, p, dx, dz, (thr ? 6 : 9) + k.c * 28, 1.15, false, human);
-    else if (kind === 'through') to = pickTarget(m, p, dx, dz, 14 + k.c * 26, 1.1, true, human && !k.mod && k.c <= 0.72);
+    else if (kind === 'through') to = throughTarget(m, p, dx, dz, k.c, !!k.mod || k.c > 0.72);
     else to = pickTarget(m, p, dx, dz, (thr ? 14 : 24) + k.c * 32, 0.95, false);
   }
   const q = to >= 0 ? m.p[to] : null;
@@ -82,13 +111,9 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
     if (kind === 'long' || (kind === 'through' && k.mod)) [vx, vy, vz] = loft(m, tx, tz, 1 + L * 0.026);
     else { const v = roll(L, 3); vx = dx * v; vz = dz * v; }
   } else if (kind === 'through') {
-    // 走り込む先に置く
-    const lead = 7 + k.c * 13;
-    const ra = atan2(q.vz * 0.35 + (Math.abs(q.z) > 24 ? 0 : -q.z * 0.03), d * 8);
-    tx = clamp(q.x + cos(ra) * lead, -HL + 2, HL - 3.5); tz = clamp(q.z + sin(ra) * lead, -HW + 2, HW - 2);
-    const run = Math.max(0.55, hyp(tx - q.x, tz - q.z) / (m.maxSpeed(q, true) * 0.95) + 0.1);
+    const loftOn = !!k.mod || k.c > 0.72, w = throughSpot(m, p, q, k.c, loftOn), { run } = w; tx = w.x; tz = w.z;
     const D = hyp(tx - b.x, tz - b.z);
-    if (k.mod || k.c > 0.72 || D > 34) [vx, vy, vz] = loft(m, tx, tz, Math.max(run, 0.9 + D * 0.02));
+    if (loftOn || D > 34) [vx, vy, vz] = loft(m, tx, tz, Math.max(run, 1.15 + D * 0.026)); // 高く上げて、落ちた後に転がりすぎないようにする
     else {
       const v = clamp(D / run + (R * run) / 2, 9, 27);
       vx = ((tx - b.x) / D) * v; vz = ((tz - b.z) / D) * v;

@@ -1,5 +1,6 @@
 """実況の声を作る。
-  python3 -I scripts/make-voice.py <声の名前> <Supertonic 3 のフォルダ> <faster-whisper のモデルのフォルダ>
+  python3 -I scripts/make-voice.py <声の名前> <Supertonic 3 のフォルダ> <faster-whisper のモデルのフォルダ> [足す言葉の名前（,区切り）]
+最後を付けると、その言葉だけを作り、今の録音の音質を変えずに後ろへつなぐ。
 pip install sherpa-onnx faster-whisper pyopenjtalk pyworld scipy と、ffmpeg が必要。
 Supertonic 3 は npm の @3sln/donki-lle-voice-multi（3つに分かれている）から取り出せる。
 声の名前: genki（元気な男性） atsui（熱血な男性） shibui（渋い男性） onna（元気な女性）
@@ -25,11 +26,14 @@ L = {
     'gk1': ('ゴールキックです。', 1), 'gk2': ('キーパーからの、ゴールキック。', 1), 'fk1': ('フリーキックです。', 1), 'fk2': ('いい位置での、フリーキックです。', 3),
     'pk': ('ペナルティーキックです！', 4), 'offside': ('オフサイドです。', 1), 'foul': ('ファウルです。', 1), 'yellow': ('イエローカードが出ました。', 2), 'red': ('レッドカード！退場です！', 4),
     'sub': ('選手交代です。', 1), 'start': ('さあ、キックオフです！', 3), 'half': ('前半終了です。', 1), 'full': ('試合終了です！', 3), 'draw': ('引き分けです。', 1), 'win': ('勝利です！', 4),
-    'vs': ('対', 2),
+    'vs': ('対', 2), 'adv1': ('アドバンテージ！プレーは続きます！', 3), 'adv2': ('流しました！アドバンテージです！', 3),
 }
 for n in range(1, 11): L[f'add{n}'] = (f'アディショナルタイムは、{n}分です。', 1)
 teams = json.loads(subprocess.run(['node', '-e', "import(process.argv[1]).then(m=>console.log(JSON.stringify(m.TEAMS.map(t=>[t.id,t.name]))))", str(ROOT / 'src/data/teams/index.ts')], capture_output=True, text=True, check=True).stdout)
 for i, name in teams: L[f't:{i}'] = (name.replace('・', ''), 3)
+
+ONLY = sys.argv[4].split(',') if len(sys.argv) > 4 else None
+if ONLY: L = {k: L[k] for k in ONLY}
 
 T = W = None
 def init():
@@ -68,7 +72,7 @@ def make(job):
         if heat <= 3 and sim > 0.9: break
     return k, best
 if __name__ == '__main__':
-    with mp.get_context('spawn').Pool(4, init) as pool: takes = dict(pool.imap_unordered(make, L.items()))
+    with mp.get_context('spawn').Pool(min(4, len(L)), init) as pool: takes = dict(pool.imap_unordered(make, L.items()))
     parts, at, pos = [], {}, 0
     for k, (text, heat) in L.items():
         _, x, sr, heard, sim, mid = takes[k]
@@ -81,7 +85,20 @@ if __name__ == '__main__':
         gap = np.zeros(int(sr * 0.2)); at[k] = [round(pos / sr, 3), round(len(x) / sr, 3)]
         parts += [x, gap]; pos += len(x) + len(gap)
     pcm = (np.concatenate(parts) * 32767).astype('<i2').tobytes(); mp3 = ROOT / f'src/audio/assets/voice-{NAME}.mp3'
+    done = mp3
+    if ONLY: mp3 = done.with_suffix('.add.mp3'); pcm = b'\0\0' * int(sr * 0.3) + pcm
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 's16le', '-ar', str(sr), '-ac', '1', '-i', '-', '-af', f'highpass=f=80,equalizer=f=160:t=q:w=1:g={LOW},equalizer=f=3000:t=q:w=1:g=2.5,aecho=0.95:0.5:58:0.1', '-ar', str(OUT), '-b:a', '56k', '-map_metadata', '-1', str(mp3)], input=pcm, check=True)
-    ts = ROOT / 'src/audio/voice.clips.ts'; every = json.loads(ts.read_text().split(' = ', 1)[1].rstrip(';\n')); every[NAME] = at
+    ts = ROOT / 'src/audio/voice.clips.ts'; every = json.loads(ts.read_text().split(' = ', 1)[1].rstrip(';\n'))
+    if ONLY:   # 作り直さずにつなぎ、実際に鳴る位置を音の一致で測る
+        from scipy.signal import correlate
+        dec = lambda f: np.frombuffer(subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', str(f), '-f', 's16le', '-ar', '32000', '-ac', '1', '-'], capture_output=True, check=True).stdout, '<i2').astype(np.float32)
+        lst, tmp, old, new = done.with_suffix('.txt'), done.with_suffix('.tmp.mp3'), dec(done), dec(mp3)
+        lst.write_text(f"file '{done}'\nfile '{mp3}'\n")
+        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', str(lst), '-c', 'copy', '-map_metadata', '-1', str(tmp)], check=True)
+        full = dec(tmp); n0 = max(0, len(old) - OUT); shift = (n0 + int(np.argmax(correlate(full[n0:], new, 'valid', 'fft')))) / OUT
+        print('前の部分の差', float(np.abs(full[:len(old) - OUT] - old[:len(old) - OUT]).max()), 'ずれ', round(shift, 3))
+        at = {k: [round(shift + 0.3 + a, 3), b] for k, (a, b) in at.items()}
+        tmp.replace(done); lst.unlink(); mp3.unlink(); mp3 = done; at = {**every[NAME], **at}
+    every[NAME] = at
     ts.write_text('// scripts/make-voice.py が作る。声ごとの、言葉の [始まり, 長さ]（秒）\nexport const CLIPS: Record<string, Record<string, [number, number]>> = ' + json.dumps(every, separators=(',', ':')) + ';\n')
     print('合計', round(pos / sr, 1), '秒', mp3.stat().st_size // 1024, 'KB')

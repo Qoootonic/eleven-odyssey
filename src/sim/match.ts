@@ -258,6 +258,27 @@ export class Match {
     const q = this.path[this.path.length - 1];
     return { t: 3.6 + hyp(q.x - p.x, q.z - p.z) / v, x: q.x, z: q.z };
   }
+  /** 自分へのスルーパスか */
+  isThrough(p: Player) { const a = this.pass; return !!a && a.to === p.id && a.kind === 'through' && this.ball.owner < 0; }
+  /** 受け手がボールに会いに行く場所。スルーパスなら戻らず、狙った場所の近くまで走り込んで受ける */
+  meet(p: Player, maxY = 1.7) {
+    const q = this.reachTime(p, maxY);
+    if (!this.isThrough(p)) return q;
+    const a = this.pass!, d = this.dir[p.team], v = this.maxSpeed(p, true) * 0.93;
+    if (q.x * d >= a.x * d - 3) return q;
+    for (let i = 0; i < this.path.length; i++) {
+      const w = this.path[i], t = i * 0.1;
+      if (w.y > maxY || w.x * d < a.x * d - 3) continue;
+      if (hyp(w.x - p.x, w.z - p.z) - 0.6 <= v * t) return { t, x: w.x, z: w.z };
+    }
+    return this.path[this.path.length - 1].x * d < a.x * d - 3 ? q : { t: Math.max(0.3, hyp(a.x - p.x, a.z - p.z) / v), x: a.x, z: a.z };
+  }
+  /** スルーパスの途中で受け手の横を通る球は、近くに相手がいなければ前へ流して追いかける */
+  letRun(p: Player) {
+    if (!this.isThrough(p)) return false;
+    const b = this.ball, d = this.dir[p.team];
+    return b.x * d < this.pass!.x * d - 4 && b.vx * d > 5 && this.pass!.t < 2.5 && this.nearest((1 - p.team) as TeamId, b.x, b.z)[1] > 1.6;
+  }
   setState(p: Player, st: Player['st'], dur: number) { p.st = st; p.t = 0; p.dur = dur; if (st !== 'kick') p.kick = null; }
   label() {
     const m = Math.floor(this.clock / 60), base = HALF_END[this.half];
@@ -442,13 +463,13 @@ export class Match {
       const coming = loose && ((this.pass?.to === p.id && this.pass.team === t) || (!this.pass && this.poss === t));
       if (this.phase === 'play' && coming) {
         // 受け手はボールへ寄る。スティックで行き先を足せる
-        const q = this.reachTime(p, 1.7), dx = q.x - p.x, dz = q.z - p.z, d = hyp(dx, dz);
+        const thr = this.isThrough(p), q = this.meet(p), dx = q.x - p.x, dz = q.z - p.z, d = hyp(dx, dz);
         const along = d > 0.1 ? (gx * dx + gz * dz) / d : 0;
-        const w = !stick ? 1 : along < 0 ? 0.88 : 0.75; // 前に倒したままでもボールを迎えに行く
+        const w = !stick ? 1 : thr ? 0.92 : along < 0 ? 0.88 : 0.75; // 前に倒したままでもボールを迎えに行く
         if (d > 0.15) { gx = lerp(gx, dx / d, w); gz = lerp(gz, dz / d, w); }
         else if (!stick) gx = gz = 0;
         const need = d / Math.max(0.15, q.t);
-        sprint = sprint || need > this.maxSpeed(p, false) * 0.9;
+        sprint = sprint || (thr && d > 1.5) || need > this.maxSpeed(p, false) * 0.9;
         if (!stick && need < 3.5 && d < 1) { gx *= 0.4; gz *= 0.4; }
       } else if (this.phase === 'play' && pad.long && own && own.team !== t && !b.held) {
         // 体を寄せる：相手とゴールの間から自動で詰める
@@ -851,7 +872,7 @@ export class Match {
     const near: { p: Player; d: number }[] = [];
     for (const p of this.p) {
       if (b.shotBy >= 0 && this.offside.includes(p.id)) continue; // 味方のシュートは、オフサイドの位置の選手がよけて通す
-      if (p.off || p.cool > 0 || (p.contact === b.kickId && v > 9) || !(p.st === 'run' || p.st === 'kick' || p.st === 'jump')) continue;
+      if (p.off || p.cool > 0 || (p.contact === b.kickId && v > 9) || !(p.st === 'run' || p.st === 'kick' || p.st === 'jump') || this.letRun(p)) continue;
       // 1ステップの移動線分との距離
       const sx = b.x - b.ox, sz = b.z - b.oz, L = sx * sx + sz * sz;
       const u = L > 0 ? clamp(((p.x - b.ox) * sx + (p.z - b.oz) * sz) / L, 0, 1) : 1;

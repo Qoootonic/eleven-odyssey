@@ -66,6 +66,7 @@ export function line(e: MatchEvent, m: Match): [string[], number] | null {
     case 'save': return [[any('save1', 'save2', 'save3')], 6];
     case 'kick': return e.power >= 0.95 && !m.noClock ? [[any('shot1', 'shot2', 'shot3')], 4] : null;
     case 'card': return [[e.color === 'red' ? 'red' : 'yellow'], 7];
+    case 'advantage': return [[any('adv1', 'adv2')], 4];
     case 'foul': return [['foul'], 3];
     case 'offside': return [['offside'], 5];
     case 'restart': {

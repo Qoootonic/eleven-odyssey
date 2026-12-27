@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { GOAL_H, GOAL_HW, HL, NET_DEEP, NET_TOP } from '../sim/const.ts';
 
 type P3 = [number, number, number];
-const H = 1 / 120, CELL = 0.24, WAVE = 4.2, STIFF = 11, MAX = 1.8;
+const H = 1 / 120, CELL = 0.24, WAVE = 3.5, STIFF = 7, MAX = 2.3;
+/** 網の太さと目の粗さを足した、見た目のボールの半径(m) */
+const WRAP = 0.26;
 
 /** ネット1面。格子の点を面の外向きにだけ動かし、波のように揺らす。ふちは枠に留める */
 export class NetPanel {
@@ -52,10 +54,10 @@ export class NetPanel {
   }
   /** ボールが面より外へ出ていれば、その分だけ網を押し出す */
   push(x: number, y: number, z: number) {
-    const b = this.base, n = this.n, out = (x - b[0]) * n.x + (y - b[1]) * n.y + (z - b[2]) * n.z + 0.13;
-    if (out <= 0 || out > 2.3) return 0;
+    const b = this.base, n = this.n, out = (x - b[0]) * n.x + (y - b[1]) * n.y + (z - b[2]) * n.z + WRAP;
+    if (out <= 0 || out > 3) return 0;
     this.each((o, a, e, c, edge) => {
-      const dx = x - a, dy = y - e, dz = z - c, r2 = dx * dx + dy * dy + dz * dz - (out - 0.13) ** 2, l2 = Math.max(0, r2), q = Math.min(MAX, out) * (0.5 * Math.exp(-l2 / (0.1 + 0.28 * Math.max(0, out - 0.3))) + 0.5 * Math.exp(-Math.sqrt(l2) / (0.85 + 0.4 * out))) * edge - this.sag[o]; // ボールの形に突き刺さり、まわりは広くテントのように引っぱられる
+      const dx = x - a, dy = y - e, dz = z - c, r2 = dx * dx + dy * dy + dz * dz - (out - WRAP) ** 2, l2 = Math.max(0, r2 - 0.09), q = Math.min(MAX, out) * (0.5 * Math.exp(-l2 / (0.1 + 0.28 * Math.max(0, out - 0.3))) + 0.5 * Math.exp(-Math.sqrt(l2) / (0.95 + 0.45 * out))) * edge - this.sag[o]; // ボールの形に突き刺さり、まわりは広くテントのように引っぱられる
       if (q > 0.02 && q > this.d[o]) { this.d[o] = q; this.awake = true; if (this.v[o] < 0) this.v[o] = 0; }
     });
     return out;
@@ -92,9 +94,9 @@ export class Nets {
     this.goals = [-1, 1].map((s) => {
       const x = s * HL, X = s * (HL + NET_DEEP), T = s * (HL + NET_TOP), h = GOAL_H + 0.06, Z = GOAL_HW + 0.06, mid = new THREE.Vector3(s * (HL + 0.7), 1, 0);
       const l = [
-        new NetPanel([[X, 0, -Z], [X, 0, Z], [T, h, Z], [T, h, -Z]], 28, 10, mat, mid, 0.12, true),
-        new NetPanel([[x, h, -Z], [x, h, Z], [T, h, Z], [T, h, -Z]], 28, 8, mat, mid, -0.14),
-        ...[-Z, Z].map((z) => new NetPanel([[x, 0, z], [X, 0, z], [T, h, z], [x, h, z]], 9, 9, mat, mid, 0.05, true)),
+        new NetPanel([[X, 0, -Z], [X, 0, Z], [T, h, Z], [T, h, -Z]], 28, 10, mat, mid, 0.22, true),
+        new NetPanel([[x, h, -Z], [x, h, Z], [T, h, Z], [T, h, -Z]], 28, 8, mat, mid, -0.22),
+        ...[-Z, Z].map((z) => new NetPanel([[x, 0, z], [X, 0, z], [T, h, z], [x, h, z]], 9, 9, mat, mid, 0.12, true)),
       ];
       l.forEach((p) => this.group.add(p.mesh));
       return l;
@@ -114,7 +116,7 @@ export class Nets {
         const out = p.push(x, y, z);
         if (out > 0.02 && this.touch[i] <= 0 && sp > 3) { // 勢い（速さの2乗）に合わせて、揺れの大きさ・広がり・続く長さを変える
           const f = Math.min(1, sp / 36), e = f * f;
-          for (const q of g) { q.damp = 3.6 - 2.5 * f; q.hit(x, y, z, 7.5 * e * (q === p ? 1 : 0.6), (q === p ? 0.8 : 1.3) + 1.4 * f); }
+          for (const q of g) { q.damp = 3 - 2 * f; q.hit(x, y, z, 7.5 * e * (q === p ? 1 : 0.6), (q === p ? 0.8 : 1.3) + 1.4 * f); }
         }
         this.touch[i] = out > 0.02 ? 0.25 : this.touch[i] - dt;
       });

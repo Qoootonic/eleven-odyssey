@@ -24,7 +24,7 @@ it('入ったボールは網に食い込んで受け止められ、ゴールの�
     const l = fly({ x: s * 48, y, z, vx: s * vx, vy, vz }, 5), e = l[l.length - 1], deep = Math.max(...l.map((q) => q[3]));
     if (vx > 12) expect(deep).toBeGreaterThan(0.4);
     if (vx > 22) { expect(deep).toBeGreaterThan(1); expect(l.filter((q) => q[3] > 0.35).length).toBeGreaterThan(20); } // 深く突き刺さり、しばらく網に包まれる
-    expect(deep).toBeLessThan(1.9);
+    expect(deep).toBeLessThan(2.4);
     expect(Math.abs(e[0])).toBeGreaterThan(HL); expect(Math.abs(e[0])).toBeLessThan(HL + 3); expect(Math.abs(e[2])).toBeLessThan(GOAL_HW + 0.1); expect(e[1]).toBeLessThan(0.05);
     expect(Math.hypot(e[0] - l[l.length - 30][0], e[2] - l[l.length - 30][2])).toBeLessThan(0.3);
   }
@@ -37,7 +37,7 @@ it('枠を越えて裏へ落ちたボールや、横から来たボールは、�
 });
 it('強いシュートほどゴールネットが大きくふくらみ、しばらく揺れて止まる', () => {
   const a = shot(26, 1, 0.4, 0), b = shot(9, 1, 0.3, 1), c = shot(24, 2, 1.7, 2.5), d = shot(26, 1, 0.4, 0, 30);
-  for (const r of [a, c, d]) { expect(r.top[0]).toBeGreaterThan(0.9); expect(r.still).toBeGreaterThan(1.2); expect(r.still).toBeLessThan(6); expect(r.left).toBe(false); }
+  for (const r of [a, c, d]) { expect(r.top[0]).toBeGreaterThan(0.9); expect(r.still).toBeGreaterThan(1.2); expect(r.still).toBeLessThan(8); expect(r.left).toBe(false); }
   expect(b.top[0]).toBeLessThan(a.top[0]);
   expect(shot(5, 0, 5, 20).top.every((x) => x === 0)).toBe(true); // 枠の外では揺れない
 });
@@ -49,5 +49,5 @@ it('速いシュートほど、網の端まで大きく揺れ、長く続く', (
   };
   const l = [8, 16, 24, 32].map(run);
   for (let i = 1; i < l.length; i++) { expect(l[i][0]).toBeGreaterThan(l[i - 1][0] * 1.4); expect(l[i][1]).toBeGreaterThan(l[i - 1][1]); }
-  expect(l[3][1]).toBeLessThan(8.5);
+  expect(l[3][1]).toBeLessThan(9.8);
 });

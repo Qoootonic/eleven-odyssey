@@ -473,3 +473,15 @@ describe('アドバンテージ', () => {
   });
   it('中断して再開しても、流している反則が残る', () => { const { m, on, p } = set(); m.foul(p, on, 0.4); const r = thaw(freeze(m)); expect(r.adv).toEqual(m.adv); expect(r.late).toEqual([p.id]); });
 });
+
+describe('スルーパス', () => {
+  it('守備の裏の空いた場所へ出て、受け手は走り込んで受ける', () => {
+    const m = open(mk(true, 3)), p = give(m, 6, 0, 0), q = m.p[10];
+    for (const o of m.p) if (o !== p && o !== q) { const f = o.team === 1; o.x = o.ox = m.isGK(o) ? (f ? 50 : -50) : f ? 14 : -20; o.z = o.oz = f ? (o.id - 16.5) * 24 : (o.id - 5) * 6; }
+    q.x = q.ox = 12; q.z = q.oz = 0; p.face = 0;
+    m.startKick(p, { kind: 'through', c: 0.3, dx: 1, dz: 0, t: 0.01, target: q.id });
+    let aim = 0, got = 0;
+    for (let i = 0; i < 240 && !got; i++) { m.step([pad({}), null]); if (m.pass) aim = m.pass.x; if (m.ball.owner === q.id) got = q.x; }
+    expect(aim).toBeGreaterThan(18); expect(got).toBeGreaterThan(17);
+  });
+});

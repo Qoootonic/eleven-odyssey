@@ -79,7 +79,7 @@ export function aiTeam(m: Match, t: TeamId) {
     if (ready) continue; // 並んだ位置で待つ
     if (own === p) { carrier(m, p); continue; }
     if (!own && p.id === ts.chaser && !m.offside.includes(p.id)) {
-      const q = m.reachTime(p, 1.7), need = hyp(q.x - p.x, q.z - p.z) / Math.max(0.1, q.t);
+      const q = m.meet(p), need = hyp(q.x - p.x, q.z - p.z) / Math.max(0.1, q.t);
       p.tx = q.x; p.tz = q.z; p.sprint = need > m.maxSpeed(p, false) * 0.8;
       continue;
     }
@@ -271,7 +271,7 @@ function carrier(m: Match, p: Player) {
     if (!qgk && !gk && q.x * d > bx - 3 && q.x * d > line - 9 && D < 32 && bx > -20) {
       const tx = clamp(q.x * d + 10, -HL, HL - 5) * d, room = m.nearest(o, tx, q.z)[1];
       const s = laneSafety(m, t, b.x, b.z, tx, q.z, 20);
-      const u = 0.05 + s * (0.36 + (value(m, t, tx, q.z) - v0) * 1.15) - (1 - s) * 0.34 + (q.run > 0 ? 0.2 : 0) + Math.min(1, room / 9) * 0.1 + like + want * 0.7 + (quick ? 0.12 : 0);
+      const u = -0.05 + s * (0.36 + (value(m, t, tx, q.z) - v0) * 1.15) - (1 - s) * 0.34 + (q.run > 0 ? 0.2 : 0) + Math.min(1, room / 9) * 0.1 + like + want * 0.7 + (quick ? 0.12 : 0);
       opt(u, () => m.startKick(p, { kind: 'through', c: 0.25, dx: q.x - p.x, dz: q.z - p.z, t: 0.07, target: q.id }));
     }
   }

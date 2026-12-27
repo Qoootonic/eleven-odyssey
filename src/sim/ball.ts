@@ -34,8 +34,8 @@ const DEEP = NET_DEEP, SLOPE = (NET_DEEP - NET_TOP) / (GOAL_H + 0.06);
 export function netDepth(b: Pick<Ball, 'x' | 'y' | 'z' | 'net'>) {
   return b.net ? Math.max(0, Math.abs(b.x) + 0.11 - HL - DEEP + SLOPE * b.y, b.y + 0.22 - GOAL_H, Math.abs(b.z) + 0.11 - GOAL_HW) : 0;
 }
-/** 網が受け止める。v は外向きの速さ。押し込むほど強く引き、戻りは勢いを吸ってゆっくり返す */
-const caught = (v: number, d: number, h: number, k = 270) => (d <= 0 ? v : v - h * (k * d + (v > 0 ? 20 : 95) * v));
+/** 網が受け止める。v は外向きの速さ。はじめはたるみの分だけやわらかく伸び、深いほど強く引く。戻りは勢いを吸ってゆっくり返す */
+const caught = (v: number, d: number, h: number, k = 45) => (d <= 0 ? v : v - h * (k * d + 150 * d * d * d + (v > 0 ? 7 : 75) * v));
 
 /** 1ステップ進める。ポストに当たったら true */
 export function stepBall(b: Ball, dt: number): boolean {
@@ -50,10 +50,10 @@ export function stepBall(b: Ball, dt: number): boolean {
     if (b.net) {
       if (x < HL) b.x = s * HL + s * 0.01;
       const back = x + 0.11 - HL - DEEP + SLOPE * b.y, top = b.y + 0.22 - GOAL_H, side = Math.abs(b.z) + 0.11 - GOAL_HW, sz = Math.sign(b.z);
-      const vx = b.vx * s, nx = caught(vx, back, h, 270 + 900 * Math.max(0, 1 - b.y / 0.6)); // すそは地面に留めてあるので固い
-      b.vx = nx * s; if (back > 0 && b.y > 0) b.vy = Math.max(Math.min(b.vy, -3), b.vy + (nx - vx) * 0.12); // 斜めの網なので、下へも落とされる
+      const vx = b.vx * s, nx = caught(vx, back, h, 45 + 70 * Math.max(0, 1 - b.y / 0.6)); // すそは地面に留めてあるので少し固い
+      b.vx = nx * s; if (back > 0 && b.y > 0) b.vy = Math.max(Math.min(b.vy, -1.5), b.vy + (nx - vx) * 0.05); // 斜めの網なので、下へも落とされる
       b.vy = caught(b.vy, top, h); b.vz = caught(b.vz * sz, side, h) * sz;
-      if (back > 0 || top > 0 || side > 0) { const k = 1 - 5 * h; b.ax = b.az = 0; if (back > 0) b.vz *= k; else b.vx *= k; b.vy *= k; } // 網目にこすれる
+      if (back > 0 || top > 0 || side > 0) { const k = 1 - 7 * h; b.ax = b.az = 0; if (back > 0) b.vz *= k; else b.vx *= k; b.vy *= k; } // 網目にこすれる
       else if (b.vx * s < 0) b.vx *= 1 - 2.2 * h; // 中で転がるボールは、外まで戻る前に止まる
       continue;
     }

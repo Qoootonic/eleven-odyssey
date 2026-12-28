@@ -44,6 +44,7 @@ import { lum } from './ui/color.ts';
 import { kitSvg } from './ui/kit.ts';
 import { esc, Nav } from './ui/dom.ts';
 import { Hud } from './ui/hud.ts';
+import { WIN, guide, readyWin, winButton, winLabel } from './ui/windows.ts';
 
 const ui = new Nav(document.getElementById('ui')!);
 const hud = new Hud(document.getElementById('hud')!);
@@ -105,9 +106,9 @@ function title() {
   if (pick.home >= FIXED || pick.away >= FIXED) { pick.home = 0; pick.away = 1; } // 経営モードのクラブは、ほかの遊び方では使わない
   const m = save.mid, b = (id: string, n: string, cls = '') => `<button class="btn ${cls}" data-nav="${id}"><span>${n}</span></button>`;
   ui.show(`<section class="screen title"><h1 class="logo">ELEVEN<br>ODYSSEY<small>イレブン・オデッセイ</small></h1>
-    <div class="menu">${m ? b('mid', `続きから：${esc(m.label)}`, 'primary wide') : ''}${b('play', 'エキシビション', m ? '' : 'primary')}${b('cup', 'トーナメント')}${b('league', 'リーグ戦')}${b('career', 'マイ選手')}${b('club', '経営モード')}${b('more', 'いろいろな試合')}${b('edit', '育成と編集')}${b('data', '記録とセーブ')}${b('config', '設定')}
+    <div class="menu">${m ? b('mid', `続きから：${esc(m.label)}`, 'primary wide') : ''}${b('play', 'エキシビション', m ? '' : 'primary')}${b('cup', 'トーナメント')}${b('league', 'リーグ戦')}${b('career', 'マイ選手')}${b('club', '経営モード')}${b('more', 'いろいろな試合')}${b('edit', '育成と編集')}${b('data', '記録とセーブ')}${b('config', '設定')}${winLabel(__SW__) ? `<button class="btn winbtn" data-nav="win"><span>${winLabel(__SW__)}</span></button>` : ''}
     <span class="keys" ${input.device === 'touch' ? 'hidden' : ''}>矢印キー／スティックで選び、<kbd>${esc(keyName(input.bind.key.pass))}</kbd><kbd>${esc(padName(input.bind.pad.pass))}</kbd>で決定</span></div></section>`,
-  { mid: () => resumeMid(m!), play: () => { pick.pk = false; setup(); }, career: () => comp('career'), club: () => comp('club'), more, edit: () => editPick(), cup: () => comp('cup'), league: () => comp('league'), data: () => records('rec'), config: () => config(title) }, null, m ? 'mid' : 'play');
+  { win: () => winButton(ui, title), mid: () => resumeMid(m!), play: () => { pick.pk = false; setup(); }, career: () => comp('career'), club: () => comp('club'), more, edit: () => editPick(), cup: () => comp('cup'), league: () => comp('league'), data: () => records('rec'), config: () => config(title) }, null, m ? 'mid' : 'play');
 }
 /** PK戦や2人対戦など */
 function more() {
@@ -552,9 +553,10 @@ function leaguePick() {
 // ───────── 記録とセーブ ─────────
 const when = (t: number) => new Date(t).toLocaleString('ja-JP', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 /** ブラウザに、このゲームのデータを勝手に消さないよう頼む。結果は「セーブ」の画面で伝える */
+declare const __SW__: boolean;
 let kept: boolean | null = null;
 const askKeep = () => { void (async () => { try { kept = !!(await navigator.storage?.persisted?.()) || !!(await navigator.storage?.persist?.()); } catch { kept = false; } })(); };
-const home = () => matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as { standalone?: boolean }).standalone === true;
+const home = () => !!WIN || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as { standalone?: boolean }).standalone === true;
 const keepNote = () => (kept || home() ? '' : '<br><b>ブラウザは、しばらく遊ばないと保存したデータを消すことがあります。</b>ホーム画面に追加するか、ときどきファイルに書き出しておくと安心です。');
 function records(tab: 'rec' | 'goal' | 'save', note = '') {
   const r = save.records, h: Record<string, () => void> = { back: title, rec: () => records('rec'), goal: () => records('goal'), save: () => records('save') };
@@ -1050,8 +1052,9 @@ requestAnimationFrame(frame);
 const invite = new URLSearchParams(location.search).get('room');
 if (invite) { history.replaceState(null, '', location.pathname); if (/^\d{6}$/.test(invite)) online.join(invite); }
 
-declare const __SW__: boolean;
-if (__SW__ && import.meta.env.PROD && 'serviceWorker' in navigator) addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => { /* 保存なしでも遊べる */ }); });
+readyWin(() => { if (ui.root.firstElementChild?.classList.contains('title')) title(); });
+if (!WIN && new URLSearchParams(location.search).has('win')) { history.replaceState(null, '', location.pathname); guide(ui, title); }
+if (!WIN && __SW__ && import.meta.env.PROD && 'serviceWorker' in navigator) addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => { /* 保存なしでも遊べる */ }); });
 
 // 自動テストから状態を見るための口
 Object.assign(window, { __eo: { sound, get save() { return save; }, get game() { return game; }, get match() { return match; }, get net() { return net; }, get online() { return online; }, view, input, touch, settings, quality, get pk() { return pk; }, get drill() { return drill; } } });

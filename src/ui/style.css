@@ -377,3 +377,6 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 .paper p.top { font-size: 16.5px; font-weight: 800; border: 0; } .paper i { flex: none; align-self: flex-start; margin-top: 2px; font-style: normal; font-size: 11px; font-weight: 700; line-height: 1.5; padding: 0 5px; background: #24407c; color: #fff; }
 .nats .nat .flag.crest { flex: none; height: 28px; margin: 0 5px 0 -3px; } .nats .nat span:has(.crest) { display: flex; align-items: center; min-width: 0; font-size: 13px; letter-spacing: -.02em; }
 .nats .nat.long span:has(.crest) { font-size: 11.5px; }
+/* Windows版 */
+.winbtn { white-space: nowrap; }
+.winget { font-size: 15px; line-height: 1.6; color: #fff; } .winget p { margin: 0 0 6px; } .btn #winsize { margin-left: 8px; } .winget ul { margin: 0; padding-left: 1.3em; }

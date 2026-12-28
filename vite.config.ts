@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+import { pack } from './scripts/pack-windows.ts';
 
 /** ビルドした全ファイルを保存対象にしたサービスワーカーを書き出す */
 const serviceWorker = (): Plugin => ({
@@ -30,7 +31,7 @@ export default defineConfig({
   base: './',
   define: { __SW__: JSON.stringify(!single), __NET__: JSON.stringify(netVersion()) },
   publicDir: single ? false : 'public',
-  plugins: single ? [viteSingleFile(), { name: 'no-pwa', transformIndexHtml: (h) => h.replace(/<!-- boot -->[^]*<!-- \/boot -->\n/, '').replace(/<link rel="(manifest|apple-touch-icon)"[^>]*>\n/g, '') }] : [serviceWorker()],
+  plugins: single ? [viteSingleFile(), { name: 'no-pwa', transformIndexHtml: (h) => h.replace(/<!-- boot -->[^]*<!-- \/boot -->\n/, '').replace(/<link rel="(manifest|apple-touch-icon)"[^>]*>\n/g, '') }] : [serviceWorker(), { name: 'windows', apply: 'build', enforce: 'post', closeBundle() { console.log(`Windows版 ${(pack('dist') / 1048576).toFixed(1)}MB`); } }],
   worker: { format: 'es' },
   test: { testTimeout: 30_000 },
   build: { outDir: single ? 'dist-single' : 'dist', chunkSizeWarningLimit: 1200 },

@@ -102,6 +102,18 @@ Node.js 22.18 以上と、WebGL 2 が使えるブラウザが必要です。
 
 公開したページをSafariで開き、共有ボタン→「ホーム画面に追加」。全画面で起動し、一度開けば電波がなくても遊べます。
 
+### Windows版（EXE）
+
+タイトル画面の「Windows版をダウンロード」から、`ElevenOdyssey.exe`（約13MB）を保存できます。開くとそのまま遊べ、インストールはいりません。Windows 10・11 用です。
+
+- 個人で作ったアプリなので、最初に「WindowsによってPCが保護されました」と出ることがあります。「詳細情報」→「実行」で開けます。
+- F11 または Alt+Enter で全画面になります。
+- 通信なしで遊べます。オンライン対戦と、新しい版の確認の時だけ公開先へつなぎます。Web版とも対戦できます。新しい版が出ると、タイトル画面のボタンでお知らせします。
+- セーブは `%LOCALAPPDATA%\ElevenOdyssey` に残ります。EXE を新しくしても消えません。ブラウザのセーブとは別なので、移す時は「記録とセーブ」の書き出しと読み込みを使います。
+- 画面は、Windows に入っている WebView2 で出します。入っていない時は、Microsoft の配布ページを案内します。
+
+作り：`windows/` は、EXE の後ろに付いた ZIP からゲームを読む小さな入れ物（Go）です。`npm run build` のたびに `scripts/pack-windows.ts` が今のゲームを詰めるので、いつも Web 版と同じ版になります。入れ物を変えた時だけ `windows/build.sh` で `launcher.exe` を作り直します。`.github/workflows/windows.yml` が、本物の Windows で起動・全画面・セーブを確かめます。
+
 ## 公開（Cloudflare Workers）
 
 `wrangler.jsonc` に設定済みです。Cloudflareでこのリポジトリをつなぎ、次の値を入れます。

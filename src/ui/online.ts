@@ -10,6 +10,7 @@ import type { TeamData, TeamId, Weather } from '../sim/types.ts';
 import { defaultPlan, planOf, validPlan, type Plan } from '../team.ts';
 import { pickKits, swapKit } from './clash.ts';
 import { esc, type Nav } from './dom.ts';
+import { WIN } from './windows.ts';
 
 declare const __NET__: string;
 type H = Record<string, () => void>;
@@ -163,7 +164,7 @@ export class Online {
       ${btn('team', '編成と戦術')}<div class="row end">${btn('back', '部屋を出る')}${btn('go', ok ? '準備を取り消す' : '準備OK', 'primary', !same)}</div></div></section>`, h, back, document.querySelector('.setup.lobby') ? undefined : 'go');
   }
   private async share() {
-    const u = new URL(location.href); u.search = `?room=${this.link!.code}`; u.hash = '';
+    const u = new URL(WIN?.site ?? location.href); u.search = `?room=${this.link!.code}`; u.hash = '';
     const text = `イレブン・オデッセイで対戦しよう！ 部屋の番号は ${this.link!.code} です。`;
     try {
       if (navigator.share) await navigator.share({ text, url: u.href });

@@ -3,9 +3,11 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { setTimeout as wait } from 'node:timers/promises';
 import { resolve } from 'node:path';
 
-const exe = resolve('dist/download/ElevenOdyssey.exe'), PORT = 9333;
-const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT} --enable-unsafe-swiftshader` };
+const exe = resolve('dist/download/ElevenOdyssey.exe'), PORT = 9333, env = process.env;
 const ps = (s) => execFileSync('powershell', ['-NoProfile', '-Command', s], { encoding: 'utf8' }).trim();
+// 中を見るための口を開く。管理者で動く時は環境変数が使われないので、登録情報で渡す（確認用の使い捨ての Windows だけで使う）
+if (!env.CI) throw Error('GitHub Actions でだけ使います');
+ps(`$k='HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'; New-Item $k -Force | Out-Null; Set-ItemProperty $k 'ElevenOdyssey.exe' '--remote-debugging-port=${PORT}'`);
 // 縮めた写真を記録に出す（SHOT 名前 base64）
 const shot = (n) => { const b = ps(`Add-Type -A System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $s=New-Object System.Drawing.Bitmap $i,(New-Object System.Drawing.Size 800,([int](800*$b.Height/$b.Width))); $m=New-Object IO.MemoryStream; $s.Save($m,[System.Drawing.Imaging.ImageFormat]::Jpeg); [Convert]::ToBase64String($m.ToArray())`); console.log('SHOT', n, b); };
 let bad = 0;

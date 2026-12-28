@@ -101,6 +101,7 @@ func (g *game) handler(host string) http.Handler {
 		}
 		w.Header().Set("Content-Type", k)
 		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Launcher", srcHash)
 		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(b))
 	})
 }

@@ -378,5 +378,5 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 .nats .nat .flag.crest { flex: none; height: 28px; margin: 0 5px 0 -3px; } .nats .nat span:has(.crest) { display: flex; align-items: center; min-width: 0; font-size: 13px; letter-spacing: -.02em; }
 .nats .nat.long span:has(.crest) { font-size: 11.5px; }
 /* Windows版 */
-.winbtn { white-space: nowrap; }
+.winbtn { white-space: nowrap; } .title .menu .keys { grid-column: 1 / -1; }
 .winget { font-size: 15px; line-height: 1.6; color: #fff; } .winget p { margin: 0 0 6px; } .btn #winsize { margin-left: 8px; } .winget ul { margin: 0; padding-left: 1.3em; }

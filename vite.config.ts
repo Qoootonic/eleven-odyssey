@@ -10,7 +10,7 @@ const serviceWorker = (): Plugin => ({
   name: 'service-worker',
   apply: 'build',
   generateBundle(_, bundle) {
-    const pub = readdirSync('public', { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => `${f.parentPath}/${f.name}`.replace(/^public\//, ''));
+    const pub = readdirSync('public', { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => `${f.parentPath}/${f.name}`.replaceAll('\\', '/').replace(/^public\//, ''));
     const files = ['./', ...Object.keys(bundle).filter((f) => f !== 'index.html'), ...pub];
     const hash = createHash('sha256').update(JSON.stringify(files));
     for (const f of [...pub.map((q) => `public/${q}`), 'index.html']) hash.update(readFileSync(f));

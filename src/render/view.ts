@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { HL, HW } from '../sim/const.ts';
 import type { Match } from '../sim/match.ts';
 import { clamp, hyp } from '../sim/util.ts';
-import { PlayersView } from './players.ts';
+import { BALL_R, PlayersView } from './players.ts';
 import { flagUrl } from '../data/flags.ts';
 import type { DayTime } from '../save.ts';
 import type { Restart, Weather } from '../sim/types.ts';
@@ -13,7 +13,6 @@ import type { Nets } from './net.ts';
 import { Fall, Fx, lookOf, skyTex } from './sky.ts';
 import { buildStadium, crowdMotion, turfSnow, disposeTree, SUN, VENUES, type GrassId } from './stadium.ts';
 
-const BALL_R = 0.17;
 export const CURSOR_COLORS = ['#ffe03a', '#ff6f91'];
 
 /** 後ろへ細く消えていく光の尾 */
@@ -185,7 +184,7 @@ export class View {
     if (this.mark) { this.markMesh.position.x = this.mark.x; this.markMesh.position.z = this.mark.z; this.markMesh.scale.setScalar(1 + Math.sin(this.time * 6) * 0.08); }
     const b = m.ball, cut = m.phase === 'ready' && m.phaseT < 0.05;
     this.players.update(m, alpha, dt, this.time);
-    const bx = b.ox + (b.x - b.ox) * alpha, by = b.oy + (b.y - b.oy) * alpha, bz = b.oz + (b.z - b.oz) * alpha;
+    const of = this.players.off, bx = b.ox + (b.x - b.ox) * alpha + of.x, by = b.oy + (b.y - b.oy) * alpha + of.y, bz = b.oz + (b.z - b.oz) * alpha + of.z;
     const mx = bx - this.ball.position.x, mz = bz - this.ball.position.z, d = hyp(mx, mz);
     this.ball.position.set(bx, by + BALL_R, bz);
     if (d > 0.001 && d < 3) this.ball.rotateOnWorldAxis(new THREE.Vector3(mz / d, 0, -mx / d), Math.min(1.1, d / BALL_R / 1.6));

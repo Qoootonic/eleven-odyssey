@@ -8,6 +8,8 @@ import { angDiff, clamp, hyp } from '../sim/util.ts';
 
 const N = 25; // 選手22 + 主審 + 副審2
 const SCALE = 1.36; // 引きの画面でも見分けやすいように少し大きく（人体の身長は1.66）
+/** 見た目のボールの半径。選手と同じ倍率で大きくして、体との比率を本物に合わせる */
+export const BALL_R = 0.15;
 const SKIN = ['#f3c9a8', '#eebd94', '#cf9a6b', '#a06f48', '#7a5036', '#573624'];
 const HAIR = ['#17140f', '#4a3222', '#7a5230', '#d9b25c'];
 /** 服の模様の番号（シェーダーと合わせる） */
@@ -37,7 +39,21 @@ interface Pose {
   head: number;
   out: [number, number]; // 足を外へ開く角度
 }
-interface Vis { face: number; ph: number; w: number; x: number; z: number; seen: boolean; /** ボールを見る首の向き */ look: number; /** キーパーの手をボールへ伸ばす強さと、その行き先。toss は手で投げている間 */ reach: number; hx: number; hy: number; hz: number; toss: boolean }
+interface Vis { face: number; ph: number; w: number; x: number; z: number; seen: boolean; /** ボールを見る首の向き */ look: number; /** キーパーの手をボールへ伸ばす強さと、その行き先。toss は手で投げている間 */ reach: number; hx: number; hy: number; hz: number; toss: boolean;
+  /** 球に触れる所。選手から見た球の位置（触れる瞬間）、触れるまでの秒（触れた後はマイナス）、合わせる強さ */
+  c: { kind: 'foot' | 'head'; x: number; y: number; z: number; T: number; lead: number } | null; cw: number; leg: 0 | 1;
+  /** 動きをつなぐための、前のコマの姿勢・切り替わる前の姿勢・切り替わってからの秒 */
+  o: Pose | null; from: Pose | null; mode: string; bt: number;
+  /** 体の寄せと足首の補正の、今の量 */
+  sh: THREE.Vector3; fix: [THREE.Vector3, THREE.Vector3]; low: boolean;
+  /** スローインで投げている間か、今の蹴りの強さ（0〜1。強いほど大きく振り抜く） */
+  thrown: boolean; pow: number }
+/** a を b へ、1コマに lim まで近づける */
+const chase = (a: THREE.Vector3, b: THREE.Vector3, lim: number) => { const d = a.distanceTo(b); return d <= lim ? a.copy(b) : a.lerp(b, lim / d); };
+const KEYS = ['hip', 'pitch', 'roll', 'twist', 'head'] as const, PAIRS = ['arm', 'abd', 'elbow'] as const, LEGS = ['leg', 'knee', 'out'] as const;
+/** 動きの切り替わりにかける秒。蹴る・飛ぶは素早く、走りに戻る時はゆっくり */
+const JOIN: Partial<Record<Player['st'], number>> = { kick: 0.07, volley: 0.09, over: 0.1, dhead: 0.09, slide: 0.1, dive: 0.07, jump: 0.12, feint: 0.08, cut: 0.08, run: 0.24, celebrate: 0.35, dejected: 0.35 };
+const smooth = (x: number) => { const u = clamp(x, 0, 1); return u * u * (3 - 2 * u); };
 
 export class PlayersView {
   group = new THREE.Group();
@@ -52,6 +68,9 @@ export class PlayersView {
   private key = '';
   private ones: string[] = [];
   private size: number[] = [];
+  /** 頭の上や手の中にある時の、球の見た目のずらし。体を大きく描いている分を合わせる */
+  off = new THREE.Vector3();
+  private offBy = -1;
   /** 描画に使った位置（カーソル表示などで使う） */
   pos: THREE.Vector3[] = [];
 
@@ -65,7 +84,7 @@ export class PlayersView {
     this.blobs = new THREE.InstancedMesh(new THREE.CircleGeometry(0.62, 18).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#0a2008', transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), N);
     this.blobs.frustumCulled = false; this.blobs.visible = false;
     this.group.add(this.blobs);
-    for (let i = 0; i < N; i++) { this.vis.push({ face: 0, ph: i * 1.3, w: 0, x: 0, z: 0, seen: false, look: 0, reach: 0, hx: 0, hy: 0, hz: 0, toss: false }); this.pos.push(new THREE.Vector3()); }
+    for (let i = 0; i < N; i++) { this.vis.push({ face: 0, ph: i * 1.3, w: 0, x: 0, z: 0, seen: false, look: 0, reach: 0, hx: 0, hy: 0, hz: 0, toss: false, c: null, cw: 0, leg: 1, o: null, from: null, mode: '', bt: 9, sh: new THREE.Vector3(), fix: [new THREE.Vector3(), new THREE.Vector3()], low: false, thrown: false, pow: 0.5 }); this.pos.push(new THREE.Vector3()); }
   }
 
   /** 画質「軽い」では、体を粗い形で描く */
@@ -112,7 +131,8 @@ export class PlayersView {
     };
     if (!p) return o;
     const u = p.dur > 0 ? clamp(p.t / p.dur, 0, 1) : 0;
-    const thrower = m.restart?.type === 'throwin' && m.restart.taker === p.id;
+    const taking = m.restart?.type === 'throwin' && m.restart.taker === p.id, thrower = taking || v.thrown;
+    v.thrown = p.st === 'kick' && (taking || v.thrown);
     switch (p.st) {
       case 'kick': {
         if (v.toss) { // 手で投げる：後ろへ引いた腕を、下から前へ振る
@@ -122,7 +142,8 @@ export class PlayersView {
           break;
         }
         const hit = p.dur > 0 ? (p.dur - 0.2) / p.dur : 0.3; // 当たる瞬間
-        const a = u < hit ? -0.2 - (u / hit) * 0.9 : -1.1 + Math.min(1, (u - hit) / 0.3 / (1 - hit)) * 2.35;
+        const a = u < hit ? -0.2 - (u / hit) * 0.9 : -1.1 + Math.min(1, (u - hit) / 0.45 / (1 - hit)) * (1.5 + 0.85 * v.pow);
+        if (u < hit) v.pow = 0.5; else if (p.t - p.dur + 0.2 < 0.05) v.pow = clamp((hyp(m.ball.vx, m.ball.vz) - 9) / 16, 0, 1);
         o.leg = [-0.12, a]; o.knee = [0.25, u < hit ? 1.25 : clamp(1 - (u - hit) * 4, 0.05, 1)];
         o.pitch = u < hit ? 0.02 : 0.18; o.twist = u < hit ? -0.35 : 0.3;
         o.arm = [0.7, -0.6]; o.abd = [0.9, 0.7]; o.hip = 0.86;
@@ -195,19 +216,80 @@ export class PlayersView {
         else if (m.ball.held && m.ball.owner === p.id) { o.pitch += 0.04; o.twist *= 0.4; }
         else if (m.isGK(p) && sp < 2.5 && hyp(m.ball.x - p.x, m.ball.z - p.z) < 32) { o.hip = 0.82; o.pitch = 0.3; o.leg = [0.4, 0.4]; o.knee = [0.55, 0.55]; o.arm = [0.6, 0.6]; o.abd = [0.55, 0.55]; o.elbow = [0.7, 0.7]; }
     }
-    if (thrower) { o.arm = [2.9, 2.9]; o.abd = [0, 0]; o.elbow = [0.35, 0.35]; if (p.st === 'kick') { o.pitch = 0.25; o.leg = [0.2, -0.3]; o.twist = 0; } }
+    if (thrower) { o.arm = [2.9, 2.9]; o.abd = [0, 0]; o.elbow = [0.35, 0.35]; o.twist = 0; o.roll = 0; o.hip = 0.88; o.leg = [0.16, -0.2]; o.knee = [0.12, 0.2]; o.pitch = -0.12; o.head = 0;
+      if (p.st === 'kick') { // 両足を地面につけたまま、反らした体を戻しながら投げる
+        const f = smooth((p.t - p.dur + 0.3) / 0.24); o.pitch = -0.12 + 0.42 * f; o.arm = [2.9 - 1.5 * f, 2.9 - 1.5 * f]; o.elbow = [0.35 - 0.2 * f, 0.35 - 0.2 * f];
+      }
+    }
     return o;
+  }
+
+  /** 姿勢が急に変わらないように、前の動きからなめらかにつなぐ */
+  private join(v: Vis, o: Pose, st: Player['st'] | 'ref', mode: string, dt: number, cut: boolean) {
+    const copy = (a: Pose): Pose => ({ ...a, leg: [...a.leg], knee: [...a.knee], arm: [...a.arm], abd: [...a.abd], elbow: [...a.elbow], out: [...a.out] });
+    if (cut || !v.o) { v.o = copy(o); v.mode = mode; v.bt = 9; return; }
+    if (mode !== v.mode) { v.mode = mode; v.from = copy(v.o); v.bt = 0; }
+    v.bt += dt;
+    const D = (st !== 'ref' && JOIN[st]) || 0.15, u = smooth(v.bt / D), k = 1 - Math.exp(-34 * dt), f = v.from, w = v.o;
+    if (u < 1 && f) {
+      for (const n of KEYS) o[n] = f[n] + (o[n] - f[n]) * u;
+      for (const n of [...PAIRS, ...LEGS]) for (const j of [0, 1]) o[n][j] = f[n][j] + (o[n][j] - f[n][j]) * u;
+    }
+    for (const n of KEYS) o[n] = w[n] + (o[n] - w[n]) * k; // 上半身は、さらに少しだけ遅れてついてくる
+    for (const n of PAIRS) for (const j of [0, 1]) o[n][j] = w[n][j] + (o[n][j] - w[n][j]) * k;
+    v.o = copy(o);
+  }
+
+  /** 球に触れる時刻と場所を先に読み、足か頭を合わせる準備をする */
+  private touch(m: Match, p: Player, v: Vis, x: number, z: number, b: THREE.Vector3, late: number, dt: number) {
+    const q = m.ball, own = q.owner === p.id, thrower = m.restart?.type === 'throwin' && m.restart.taker === p.id;
+    const set = (kind: 'foot' | 'head', T: number, bx: number, by: number, bz: number, lead: number) => { if (!v.c || v.c.T < -0.02 || v.c.kind !== kind) { v.c = { kind, x: 0, y: 0, z: 0, T, lead }; } Object.assign(v.c, { T, x: bx - x - p.vx * T, y: by, z: bz - z - p.vz * T }); };
+    const fly = (t: number): [number, number, number] => { const y = b.y - BALL_R; return [b.x + q.vx * t, Math.max(0, y < 0.03 && q.vy <= 0 ? 0 : y + q.vy * t - 6.25 * t * t) + BALL_R, b.z + q.vz * t]; };
+    let on = false;
+    if (p.st === 'kick' && !thrower && !v.thrown && !v.toss) {
+      const T = p.dur - 0.2 - p.t + late;
+      if (own && T > -0.02) { set('foot', Math.max(0, T), b.x + p.vx * T, q.held ? 0.62 : b.y, b.z + p.vz * T, 0.12); on = true; }
+    } else if (p.st === 'volley' || p.st === 'dhead' || p.st === 'over') {
+      const T = 0.2 - p.t + late;
+      if (T > -0.005 && q.owner < 0) { const [bx, by, bz] = fly(Math.max(0, T)); set(p.st === 'dhead' ? 'head' : 'foot', Math.max(0, T), bx, by, bz, 0.2); on = true; }
+    } else if (p.st === 'run' && q.owner < 0 && m.phase === 'play' && p.cool <= 0.1 && p.contact !== q.kickId && !(m.isGK(p) && m.inBox(p.team, p.x, p.z)) && hyp(b.x - x, b.z - z) < 9) {
+      for (let t = 0; t <= 0.3; t += 1 / 60) {
+        const [bx, by, bz] = fly(t), dx = bx - x - p.vx * t, dz = bz - z - p.vz * t, h = by - BALL_R, d = hyp(dx, dz);
+        if (d > (h > 1.5 ? 1.05 : 0.95)) continue;
+        if (h > 1.45 && h < 2.65 && q.vy - 12.5 * t < 3) { set('head', t, bx, by, bz, 0.24); on = true; }
+        else if (h < 0.95 && Math.abs(angDiff(Math.atan2(dz, dx), v.face)) < 1.8) { set('foot', t, bx, by, bz, 0.18); on = true; }
+        break;
+      }
+    }
+    const c = v.c; if (!c) return;
+    if (!on) { if (c.T > 0.05) c.T = -0.1; c.T -= dt; if (c.kind === 'foot') { const d = hyp(c.x, c.z) || 1; c.x += (c.x / d) * 1.6 * dt; c.z += (c.z / d) * 1.6 * dt; c.y += 1.4 * dt; } } // 触れた後は、そのまま振り抜く
+    const want = c.T > 0 ? smooth(1 - c.T / c.lead) : smooth(1 + c.T / (c.kind === 'head' ? 0.32 : 0.16));
+    v.cw += clamp(want - v.cw, -dt / 0.14, dt / (p.st === 'kick' ? 0.045 : 0.07));
+    if (c.T < -0.35 && v.cw < 0.01) { v.c = null; v.cw = 0; }
+  }
+
+  /** 球を体に合わせてずらす量を決める */
+  private carry(m: Match, dt: number, alpha: number) {
+    const b = m.ball, o = b.owner >= 0 ? m.p[b.owner] : null, w = new THREE.Vector3(); let by = -1, k = 1 - Math.exp(-9 * dt);
+    if (o && !o.off) {
+      const s = this.size[o.id] ?? SCALE, fx = Math.cos(o.face), fz = Math.sin(o.face), y = b.oy + (b.y - b.oy) * alpha, top = 1.67 * s;
+      if (m.phase === 'ready' && m.restart?.type === 'throwin' && m.restart.taker === o.id) { by = o.id; const u = o.st === 'kick' ? clamp(o.t / 0.15, 0, 1) : 0; w.set(fx * (0.34 * u - 0.12), top + 0.05 - y, fz * (0.34 * u - 0.12)); }
+      else if (b.head === o.id) { by = o.id; w.set(-fx * 0.16, top - 1.68, -fz * 0.16); }
+      else if (b.held && o.st === 'kick' && !this.vis[o.id].toss) { by = o.id; const u = smooth(1 - Math.max(0, o.dur - 0.2 - o.t) / 0.2); w.set(fx * 0.3 * u, (0.62 - BALL_R - y) * u, fz * 0.3 * u); } // 手から落として蹴る
+    }
+    if (by >= 0) k = by === this.offBy ? 1 - Math.exp(-28 * dt) : b.head === by ? 1 - Math.exp(-12 * dt) : 1;
+    this.offBy = by; this.off.lerp(w, k);
   }
 
   /** キーパーの手の行き先を決める。持っている時はボールの両わき、飛んで来る時は体の前を通る所 */
   private hands(m: Match, p: Player, v: Vis, x: number, z: number, alpha: number, dt: number) {
-    const b = m.ball, held = b.held && b.owner === p.id, bx = b.ox + (b.x - b.ox) * alpha, by = b.oy + (b.y - b.oy) * alpha + 0.17, bz = b.oz + (b.z - b.oz) * alpha;
+    const b = m.ball, held = b.held && b.owner === p.id, bx = b.ox + (b.x - b.ox) * alpha + this.off.x, by = b.oy + (b.y - b.oy) * alpha + BALL_R + this.off.y, bz = b.oz + (b.z - b.oz) * alpha + this.off.z;
     let on = false;
-    if (held) { on = true; v.hx = bx; v.hy = by; v.hz = bz; }
+    if (held && (p.st !== 'kick' || v.toss || p.dur - 0.2 - p.t > 0.1)) { on = true; v.hx = bx; v.hy = by; v.hz = bz; }
     else if (b.owner < 0 && (p.st === 'run' || p.st === 'dive') && m.inBox(p.team, p.x, p.z) && b.lastTouch !== p.id) {
       const vx = (b.x - b.ox) * 60, vy = (b.y - b.oy) * 60, vz = (b.z - b.oz) * 60, w = vx * vx + vz * vz, t = w > 9 ? ((x - bx) * vx + (z - bz) * vz) / w : -1;
       if (t > -0.03 && t < (p.st === 'dive' ? 0.6 : 0.42)) {
-        const s = Math.max(0, t - 0.35 / Math.sqrt(w)), hx = bx + vx * s, hy = Math.max(0.17, by + vy * s - 6 * s * s), hz = bz + vz * s; // 体の少し手前で受ける
+        const s = Math.max(0, t - 0.35 / Math.sqrt(w)), hx = bx + vx * s, hy = Math.max(BALL_R, by + vy * s - 6 * s * s), hz = bz + vz * s; // 体の少し手前で受ける
         if (hyp(hx - x, hz - z) < 2.4 && hy < 3.2) { on = true; const k = v.reach < 0.05 ? 1 : 1 - Math.exp(-25 * dt); v.hx += (hx - v.hx) * k; v.hy += (hy - v.hy) * k; v.hz += (hz - v.hz) * k; }
       }
     }
@@ -216,7 +298,9 @@ export class PlayersView {
   }
 
   update(m: Match, alpha: number, dt: number, time: number) {
-    this.paint(m);
+    this.paint(m); this.carry(m, dt, alpha);
+    const ball = new THREE.Vector3(m.ball.ox + (m.ball.x - m.ball.ox) * alpha, m.ball.oy + (m.ball.y - m.ball.oy) * alpha + BALL_R, m.ball.oz + (m.ball.z - m.ball.oz) * alpha).add(this.off);
+    const F = [new THREE.Matrix4(), new THREE.Matrix4()], TH = [new THREE.Matrix4(), new THREE.Matrix4()], SH = [new THREE.Matrix4(), new THREE.Matrix4()], sh = new THREE.Vector3(), hp = new THREE.Vector3(), an = new THREE.Vector3(), q2 = new THREE.Quaternion(), sc2 = new THREE.Vector3(), sc = new THREE.Vector3();
     const R = new THREE.Matrix4(), B = new THREE.Matrix4(), T = new THREE.Matrix4(), A = new THREE.Matrix4(), C = new THREE.Matrix4(), L = new THREE.Matrix4();
     const e = new THREE.Euler(), q = new THREE.Quaternion(), pv = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
     const node = (out: THREE.Matrix4, parent: THREE.Matrix4, x: number, y: number, z: number, rx: number, ry: number, rz: number) => {
@@ -247,7 +331,8 @@ export class PlayersView {
       }
       const jumped = !v.seen || hyp(x - this.pos[i].x, z - this.pos[i].z) > 2.5;
       const sp = p ? hyp(p.vx, p.vz) : dt > 0 ? Math.min(8, hyp(x - this.pos[i].x, z - this.pos[i].z) / dt) : 0;
-      v.face = jumped ? face : v.face + angDiff(face, v.face) * (1 - Math.exp(-22 * dt));
+      const aim = p?.st === 'kick' && p.kick && hyp(p.kick.dx, p.kick.dz) > 0.1 && !m.restart ? Math.atan2(p.kick.dz, p.kick.dx) : face; // 振りかぶる間に、蹴る方へ体を向け始める
+      v.face = jumped ? face : v.face + clamp(angDiff(aim, v.face) * (1 - Math.exp(-22 * dt)), -13 * dt, 13 * dt);
       v.w += (sp - v.w) * (1 - Math.exp(-14 * dt));
       v.ph += dt * (3.4 + v.w * 1.32) * (v.w > 0.3 ? 1 : 0);
       // ドリブル中は、球に触る瞬間と足の運びをそろえる
@@ -258,26 +343,50 @@ export class PlayersView {
       this.blobs.setMatrixAt(i, L.makeScale(p?.st === 'slide' || p?.st === 'down' || p?.st === 'dive' || p?.st === 'dhead' || p?.st === 'over' ? 1.6 : 1.15, 1, 0.85).setPosition(x + 0.15, 0.025, z));
 
       const gk = !!p && m.isGK(p);
-      if (gk) this.hands(m, p, v, x, z, alpha, dt); else v.reach = 0;
+      const thrower = !!p && m.phase === 'ready' && m.restart?.type === 'throwin' && m.restart.taker === i && m.ball.owner === i;
+      if (gk) this.hands(m, p, v, x, z, alpha, dt); else if (thrower) { v.reach = 1; v.hx = ball.x; v.hy = ball.y; v.hz = ball.z; } else v.reach = v.reach > 0.02 && p?.st === 'kick' ? v.reach * Math.exp(-12 * dt) : 0;
+      if (p) this.touch(m, p, v, x, z, ball, (1 - alpha) / 60, dt);
+      const c = v.c, w = c ? v.cw : 0, S = this.size[i];
       const o = this.pose(m, p, v, v.w, time, i);
+      const crouch = !!p && p.st === 'run' && o.hip === 0.82, thr = !!p && m.restart?.type === 'throwin' && m.restart.taker === i;
+      this.join(v, o, p?.st ?? 'ref', `${p?.st}${crouch}${thr || v.thrown}${!!p && m.heading(p)}${v.toss}`, dt, jumped);
+      if (jumped) { v.c = null; v.cw = 0; v.sh.set(0, 0, 0); v.fix[0].set(0, 0, 0); v.fix[1].set(0, 0, 0); }
       if (gk && v.reach > 0.02 && p.st === 'run') { // 低い球には、ひざを曲げて体ごとかがむ
         const l = clamp((1.15 - v.hy) / 0.95, 0, 1) * v.reach;
         o.hip -= 0.24 * l; o.pitch += 0.5 * l; o.leg = [o.leg[0] + 0.55 * l, o.leg[1] + 0.2 * l]; o.knee = [o.knee[0] + 0.85 * l, o.knee[1] + 0.8 * l];
       }
-      R.compose(pv.set(x, y * SCALE, z), q.setFromEuler(e.set(0, Math.PI / 2 - v.face, 0)), one.setScalar(this.size[i])); one.set(1, 1, 1);
+      if (p?.st === 'jump') { if (c?.kind === 'head') v.low = true; if (v.low) y = 0; } else v.low = false;
+      const air = p && (p.st === 'dhead' || p.st === 'over' || p.st === 'volley');
+      if (c && w > 0) {
+        if (c.kind === 'head') { if (!air) { o.pitch += (c.T > 0 ? -0.16 : 0.2) * w; o.head += (c.T > 0 ? -0.35 : 0.3) * w; } }
+        else if (!air) { o.hip -= 0.07 * w; o.arm = [o.arm[0] + (0.5 - o.arm[0]) * w * 0.7, o.arm[1] + (-0.5 - o.arm[1]) * w * 0.7]; o.abd = [o.abd[0] + (0.8 - o.abd[0]) * w * 0.7, o.abd[1] + (0.65 - o.abd[1]) * w * 0.7]; } // 腕を開いて釣り合いを取る
+      }
+      R.compose(pv.set(x, y * SCALE, z), q.setFromEuler(e.set(0, Math.PI / 2 - v.face, 0)), one.setScalar(S)); one.set(1, 1, 1);
       node(B, R, 0, o.hip, 0, o.pitch, 0, o.roll);
-      bone(i, 'pelvis', B);
       node(T, B, 0, off('pelvis', 'torso', 'y'), 0, 0, o.twist, 0);
-      bone(i, 'torso', T);
       // 目はボールを追う。真後ろにあるときは無理に向かない
       const bd = hyp(m.ball.x - x, m.ball.z - z), to = angDiff(Math.atan2(m.ball.z - z, m.ball.x - x), v.face), free = !p || p.st === 'run' || p.st === 'kick';
       const want = free && bd > 1 && Math.abs(to) < 2.3 ? clamp(-to, -1.05, 1.05) : 0;
       v.look += (want - v.look) * (1 - Math.exp(-7 * dt));
       const down = free && bd <= 2.2 && m.ball.y < 1 ? 0.2 : 0;
       node(A, T, 0, off('torso', 'neck', 'y'), off('torso', 'neck', 'z'), o.head * 0.4 - o.pitch * 0.5, v.look * 0.35 - o.twist * 0.7, 0);
-      bone(i, 'neck', A);
       node(C, A, 0, off('neck', 'head', 'y'), off('neck', 'head', 'z'), o.head * 0.7 + down, v.look * 0.65, 0);
-      bone(i, 'head', C);
+      // 触れる所へ、体ごと寄せる：頭なら伸び上がるか沈み、足なら踏み込む
+      sh.set(0, 0, 0);
+      if (c && w > 0) {
+        if (c.kind === 'head') {
+          const d = hyp(c.x, c.z), ux = d > 0.2 ? c.x / d : Math.cos(v.face), uz = d > 0.2 ? c.z / d : Math.sin(v.face), g = BALL_R + 0.115 * S;
+          hp.set(0, 0.09, 0.02).applyMatrix4(C); sh.set(x + c.x - ux * 0.88 * g - hp.x, c.y - 0.47 * g - hp.y, z + c.z - uz * 0.88 * g - hp.z);
+          const l = hyp(sh.x, sh.z), lim = p!.st === 'dhead' ? 1.1 : 0.75; if (l > lim) { sh.x *= lim / l; sh.z *= lim / l; } sh.y = clamp(sh.y, -0.5, 1.1); sh.multiplyScalar(w);
+        } else {
+          const d = hyp(c.x, c.z) || 1, l = clamp(d - 0.74, d < 0.3 ? -0.2 : 0, 0.7) * w; sh.set((c.x / d) * l, 0, (c.z / d) * l);
+          if (p!.st === 'over') sh.y = clamp(c.y - 1.75 - y, -0.4, 0.9) * w;
+        }
+      }
+      chase(v.sh, sh, dt * (p?.st === 'dhead' || p?.st === 'kick' ? 9 : 5.5)); sh.copy(v.sh);
+      if (sh.lengthSq() > 1e-8) for (const M of [B, T, A, C]) { const E = M.elements; E[12] += sh.x; E[13] += sh.y; E[14] += sh.z; }
+      bone(i, 'pelvis', B); bone(i, 'torso', T); bone(i, 'neck', A); bone(i, 'head', C);
+      const stand = !p || ['run', 'kick', 'feint', 'cut', 'stagger', 'jump', 'volley'].includes(p.st);
       if (v.reach > 0.02) inv.copy(T).invert();
       for (let j = 0; j < 2; j++) {
         const s = j ? -1 : 1, u = `uarm${j}`, f = `farm${j}`, t = `thigh${j}`, h = `shin${j}`;
@@ -297,10 +406,37 @@ export class PlayersView {
         bone(i, u, A);
         node(C, A, 0, len(u, f), 0, -bend, 0, 0); bone(i, f, C);
         node(A, C, 0, len(f, `hand${j}`), 0, 0, 0, 0); bone(i, `hand${j}`, A);
-        node(A, B, off('pelvis', t, 'x'), off('pelvis', t, 'y'), 0, -o.leg[j] - (p?.st === 'down' ? 0 : o.pitch), 0, s * (0.045 + o.out[j]));
-        bone(i, t, A);
-        node(C, A, 0, len(t, h), 0, o.knee[j], 0, 0); bone(i, h, C);
-        node(A, C, 0, len(h, `foot${j}`), 0, 0.05, 0, -s * 0.045); bone(i, `foot${j}`, A);
+        // 脚：まず姿勢どおりに置き、球と地面に合わせて足首の場所を直す
+        const a = -len(t, h), k = -len(h, `foot${j}`), hx = off('pelvis', t, 'x'), hy = off('pelvis', t, 'y');
+        node(TH[j], B, hx, hy, 0, -o.leg[j] - (p?.st === 'down' ? 0 : o.pitch), 0, s * (0.045 + o.out[j]));
+        node(SH[j], TH[j], 0, -a, 0, o.knee[j], 0, 0);
+        node(F[j], SH[j], 0, -k, 0, 0.05, 0, -s * 0.045);
+        const fe = F[j].elements; an.set(fe[12], fe[13], fe[14]); const raw = sc2.copy(an); let moved = false;
+        if (c && c.kind === 'foot' && w > 0 && j === v.leg) { // 足の甲を球の後ろへ当てる
+          const d = hyp(c.x, c.z) || 1, ux = d > 0.1 ? c.x / d : Math.cos(v.face), uz = d > 0.1 ? c.z / d : Math.sin(v.face), g = BALL_R + 0.155 * S;
+          an.lerp(hp.set(x + c.x - ux * g, c.y + 0.02, z + c.z - uz * g), w);
+          F[j].decompose(hp, q2, sc); q.setFromEuler(e.set(p!.st === 'over' ? -1.2 : 0.42, Math.PI / 2 - Math.atan2(uz, ux), 0, 'YXZ')); e.order = 'XYZ'; F[j].compose(an, q2.slerp(q, w), sc); moved = true;
+        }
+        if (stand && ball.distanceTo(an) < 0.8) { // 足が球にめり込まないようにする
+          const toe = tg.set(0, -0.055, 0.13).transformDirection(F[j]).multiplyScalar(0.141 * S), u = clamp(((ball.x - an.x) * toe.x + (ball.y - an.y) * toe.y + (ball.z - an.z) * toe.z) / toe.lengthSq(), 0, 1);
+          hp.set(an.x + toe.x * u - ball.x, an.y + toe.y * u - ball.y, an.z + toe.z * u - ball.z); const gap = hp.length() - BALL_R - 0.05 * S;
+          if (gap < 0) { const fl = hyp(hp.x, hp.z) || 1e-3; if (hp.y > BALL_R * 0.8) an.y -= gap; else { an.x -= (hp.x / fl) * gap; an.z -= (hp.z / fl) * gap; } moved = true; }
+        }
+        an.sub(raw); chase(v.fix[j], an, dt * (p?.st === 'kick' || air ? 30 : ball.distanceTo(raw) < 0.6 ? 16 : 9)); an.copy(raw).add(v.fix[j]); moved ||= v.fix[j].lengthSq() > 1e-6;
+        if (p?.st !== 'dive' && !air && sh.y <= 0.02 && y < 0.02) { // 靴の底を地面より下げない
+          const E = F[j].elements, low = Math.min(E[5] * -0.062 + E[9] * 0.14, E[5] * -0.062 + E[9] * -0.045) + an.y;
+          if (low < 0) { an.y -= low; moved = true; }
+        }
+        if (moved) {
+          inv.copy(B).invert(); tg.copy(an).applyMatrix4(inv); tg.x -= hx; tg.y -= hy;
+          const D = clamp(tg.length(), 0.25, a + k - 0.004); tg.normalize();
+          const th = Math.acos(clamp((D * D - a * a - k * k) / (2 * a * k), -1, 1)), cy = -(a + k * Math.cos(th)) / D, cz = -(k * Math.sin(th)) / D;
+          up.set(-s * 0.12, 0, -1); if (tg.z > 0.9) up.set(0, -1, 0); up.addScaledVector(tg, -up.dot(tg)).normalize(); // ひざは前へ
+          ax.crossVectors(tg, up); M1.makeBasis(ax, tg, up); M2.set(1, 0, 0, 0, 0, cy, cz, 0, 0, -cz, cy, 0, 0, 0, 0, 1);
+          TH[j].multiplyMatrices(B, L.compose(pv.set(hx, hy, 0), qk.setFromRotationMatrix(M1.multiply(M2)), one));
+          node(SH[j], TH[j], 0, -a, 0, th, 0, 0); pv.set(0, -k, 0).applyMatrix4(SH[j]); fe[12] = pv.x; fe[13] = pv.y; fe[14] = pv.z;
+        }
+        bone(i, t, TH[j]); bone(i, h, SH[j]); bone(i, `foot${j}`, F[j]);
       }
     }
     this.body.data.needsUpdate = true;

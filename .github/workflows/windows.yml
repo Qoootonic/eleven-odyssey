@@ -18,6 +18,3 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx vite build
       - run: node scripts/check-windows.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: windows-shots, path: shots, retention-days: 3 }

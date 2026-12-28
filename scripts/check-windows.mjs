@@ -1,14 +1,13 @@
 // 本物の Windows で EXE を起動し、画面・全画面・セーブ・2つ目の起動を確かめる（.github/workflows/windows.yml から使う）
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, statSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { resolve } from 'node:path';
 
 const exe = resolve('dist/download/ElevenOdyssey.exe'), PORT = 9333;
 const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT} --enable-unsafe-swiftshader` };
 const ps = (s) => execFileSync('powershell', ['-NoProfile', '-Command', s], { encoding: 'utf8' }).trim();
-mkdirSync('shots', { recursive: true });
-const shot = (n) => { ps(`Add-Type -A System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $i.Save('${resolve('shots', n + '.png')}')`); console.log(n, statSync(`shots/${n}.png`).size); };
+// 縮めた写真を記録に出す（SHOT 名前 base64）
+const shot = (n) => { const b = ps(`Add-Type -A System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $s=New-Object System.Drawing.Bitmap $i,(New-Object System.Drawing.Size 800,([int](800*$b.Height/$b.Width))); $m=New-Object IO.MemoryStream; $s.Save($m,[System.Drawing.Imaging.ImageFormat]::Jpeg); [Convert]::ToBase64String($m.ToArray())`); console.log('SHOT', n, b); };
 let bad = 0;
 const ok = (n, v, note = '') => { console.log(v ? 'OK ' : 'NG ', n, note); if (!v) bad++; };
 
@@ -26,7 +25,7 @@ async function start() {
     for (let k = 0; k < 60 && !(await run(`!!document.querySelector('.title')`)); k++) await wait(1000);
     return { p, send, run };
   }
-  shot('failed'); throw Error('画面が出ない');
+  shot('failed'); console.log(ps(`Get-Process | Where-Object { $_.Name -match 'Eleven|webview' } | Format-Table Name,Id,MainWindowTitle -Auto | Out-String; Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" | Select-Object -First 1 -Expand CommandLine; Get-NetTCPConnection -State Listen | Where-Object LocalPort -in 9333,41107 | Out-String`)); console.log(await fetch(`http://127.0.0.1:${PORT}/json`).then((r) => r.text()).catch(String)); throw Error('画面が出ない');
 }
 const rect = () => ps(`Add-Type 'using System;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindowW(string c,string n);[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h,int[] r);[DllImport("user32.dll")]public static extern bool PostMessageW(IntPtr h,int m,IntPtr w,IntPtr l);}'; $r=New-Object int[] 4; [void][W]::GetWindowRect((Get-Process ElevenOdyssey | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1).MainWindowHandle,$r); $r -join ','`);
 const close = async (p) => { ps(`[void](Get-Process ElevenOdyssey | ForEach-Object { $_.CloseMainWindow() })`); for (let i = 0; i < 20 && p.exitCode === null; i++) await wait(500); return p.exitCode; };

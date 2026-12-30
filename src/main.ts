@@ -127,7 +127,7 @@ function challenges(first = '') {
     h[d.id] = () => challenge(d);
     const s = save.stars[d.id] ?? 0;
     return `<button class="btn chal" data-nav="${d.id}"><span><b>${d.name}</b><small>${d.text}</small></span><span class="vs2">${flagImg(d.me)}<b>${d.score[0]}-${d.score[1]}</b>${flagImg(d.vs)}<em>${'★'.repeat(s)}${'☆'.repeat(3 - s)}</em></span></button>`;
-  }).join('')}</div><p class="note">達成したときの相手の強さで、弱い＝★1、普通＝★2、強い＝★3がもらえます。</p></section>`, h, more, first || CHALLENGES[0].id);
+  }).join('')}</div><p class="note">達成したときの敵の強さで、1＝★1個、2＝★2個、3〜5＝★3個がもらえます。</p></section>`, h, more, first || CHALLENGES[0].id);
 }
 function challenge(d: Challenge) {
   pk = null; before = null; drill = null; game = { ...plain(), mode: 'challenge' }; chal = d; view.mark = null;

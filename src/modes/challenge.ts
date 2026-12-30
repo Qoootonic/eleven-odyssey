@@ -48,4 +48,4 @@ export function startChallenge(d: Challenge, me: TeamData, skill: SkillId, useAw
   return m;
 }
 /** 難しさに応じた星の数 */
-export const STARS: Record<SkillId, number> = { easy: 1, normal: 2, hard: 3 };
+export const STARS: Record<SkillId, number> = { easy: 1, normal: 2, hard: 3, pro: 3, max: 3 };

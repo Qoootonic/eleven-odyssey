@@ -1,6 +1,6 @@
-import { GOAL_H, GOAL_HW, GRAV, HL, NET_DEEP, NET_TOP, ROLL } from './const.ts';
+import { DT, GOAL_H, GOAL_HW, GRAV, HL, NET_DEEP, NET_TOP, ROLL } from './const.ts';
 import type { Ball } from './types.ts';
-import { hyp } from './util.ts';
+import { clamp, hyp } from './util.ts';
 
 export const newBall = (): Ball => ({
   x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ax: 0, az: 0, ox: 0, oy: 0, oz: 0,
@@ -83,6 +83,16 @@ function bounce(b: Ball, nx: number, nz: number, ny: number, push: number) {
   if (vn >= 0) return;
   b.vx -= 1.6 * vn * nx; b.vz -= 1.6 * vn * nz; b.vy -= 1.6 * vn * ny;
   b.ax = b.az = 0;
+}
+
+/** 浮き球が次に地面へ着く所。刻みの間も補って、毎回同じ所を返す */
+export function landing(b: Ball): { x: number; z: number } | null {
+  const c: Kin = { x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, ax: b.ax, az: b.az, roll: b.roll };
+  for (let i = 0; i < 240; i++) {
+    const { x, y, z } = c; integrate(c, DT);
+    if (c.y <= 0.02 || (y < 0.3 && c.vy > 0 && i > 3)) { const u = y > c.y ? clamp(y / (y - c.y), 0, 1) : 0; return { x: x + (c.x - x) * u, z: z + (c.z - z) * u }; }
+  }
+  return null;
 }
 
 export const PATH_DT = 0.1;

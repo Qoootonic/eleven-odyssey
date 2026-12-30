@@ -53,7 +53,7 @@ export function train(t: TeamData, no: number, i: number): boolean {
 }
 /** 試合で得るポイント。強い相手ほど多い */
 export function earn(t: TeamData, g: [number, number], skill: SkillId): number {
-  const n = Math.round(((g[0] > g[1] ? 10 : g[0] === g[1] ? 6 : 4) + Math.min(5, g[0])) * { easy: 0.7, normal: 1, hard: 1.5 }[skill]);
+  const n = Math.round(((g[0] > g[1] ? 10 : g[0] === g[1] ? 6 : 4) + Math.min(5, g[0])) * { easy: 0.7, normal: 1, hard: 1.5, pro: 2, max: 2.5 }[skill]);
   (growth[t.id] ??= { pt: 0, up: {} }).pt += n;
   return n;
 }

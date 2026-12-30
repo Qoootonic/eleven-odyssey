@@ -43,7 +43,7 @@ interface Vis { face: number; ph: number; w: number; x: number; z: number; seen:
   /** 球に触れる所。選手から見た球の位置（触れる瞬間）、触れるまでの秒（触れた後はマイナス）、合わせる強さ */
   c: { kind: 'foot' | 'head'; x: number; y: number; z: number; T: number; lead: number } | null; cw: number; leg: 0 | 1;
   /** 動きをつなぐための、前のコマの姿勢・切り替わる前の姿勢・切り替わってからの秒 */
-  o: Pose | null; from: Pose | null; mode: string; bt: number;
+  o: Pose | null; from: Pose | null; mode: string; bt: number; rise: boolean;
   /** 体の寄せと足首の補正の、今の量 */
   sh: THREE.Vector3; fix: [THREE.Vector3, THREE.Vector3]; low: boolean;
   /** スローインで投げている間か、今の蹴りの強さ（0〜1。強いほど大きく振り抜く） */
@@ -84,7 +84,7 @@ export class PlayersView {
     this.blobs = new THREE.InstancedMesh(new THREE.CircleGeometry(0.62, 18).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#0a2008', transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), N);
     this.blobs.frustumCulled = false; this.blobs.visible = false;
     this.group.add(this.blobs);
-    for (let i = 0; i < N; i++) { this.vis.push({ face: 0, ph: i * 1.3, w: 0, x: 0, z: 0, seen: false, look: 0, reach: 0, hx: 0, hy: 0, hz: 0, toss: false, c: null, cw: 0, leg: 1, o: null, from: null, mode: '', bt: 9, sh: new THREE.Vector3(), fix: [new THREE.Vector3(), new THREE.Vector3()], low: false, thrown: false, pow: 0.5 }); this.pos.push(new THREE.Vector3()); }
+    for (let i = 0; i < N; i++) { this.vis.push({ face: 0, ph: i * 1.3, w: 0, x: 0, z: 0, seen: false, look: 0, reach: 0, hx: 0, hy: 0, hz: 0, toss: false, c: null, cw: 0, leg: 1, o: null, from: null, mode: '', bt: 9, rise: false, sh: new THREE.Vector3(), fix: [new THREE.Vector3(), new THREE.Vector3()], low: false, thrown: false, pow: 0.5 }); this.pos.push(new THREE.Vector3()); }
   }
 
   /** 画質「軽い」では、体を粗い形で描く */
@@ -197,9 +197,15 @@ export class PlayersView {
       case 'jump': o.leg = [-0.3, 0.35]; o.knee = [0.9, 0.8]; o.arm = [0.5, 0.3]; o.abd = [1.1, 1.1]; o.elbow = [0.8, 0.8]; o.pitch = u < 0.45 ? -0.18 : 0.3; o.head = u < 0.45 ? -0.3 : 0.4; break;
       case 'dive': {
         const e = clamp(p.t / 0.22, 0, 1) * (p.t > p.dur - 0.25 ? Math.max(0, (p.dur - p.t) / 0.25) : 1), side = -Math.cos(p.face) * Math.sign(p.diveZ || 1);
-        const k = Math.min(1, Math.abs(p.diveZ) * 1.15);
-        o.roll = -Math.sign(side) * 1.4 * e * k; o.hip = 0.9 - 0.62 * e * k * clamp((p.t - 0.1) / 0.45, 0.25, 1); o.pitch = 0.05;
-        o.arm = [2.95 * e, 2.95 * e]; o.abd = [0.1, 0.1]; o.elbow = [0.1, 0.1]; o.leg = [0.25, -0.2]; o.knee = [0.5, 0.35];
+        // 沈んで踏み切り、体を伸ばして跳び、わき腹から落ち、ひざをついて起きる
+        const k = Math.min(1, Math.abs(p.diveZ) * 1.15), lo = side > 0 ? 0 : 1, hi = 1 - lo, load = Math.sin(clamp(p.t / 0.2, 0, 1) * Math.PI), fly = smooth((p.t - 0.08) / 0.2), land = smooth((p.t - 0.34) / 0.2), rise = clamp((p.t - p.dur + 0.32) / 0.32, 0, 1);
+        o.roll = -Math.sign(side) * (0.25 * load + 1.38 * e) * k; 
+        const low = v.reach > 0.3 ? clamp((1.25 - v.hy) / 0.9, 0, 1) : 0.4; // 低い球ほど、早く体を倒して地面に近づける
+        o.hip = 0.9 - 0.14 * load - 0.58 * e * k * clamp((p.t - 0.06) / (0.4 - 0.2 * low), 0.2, 1); o.pitch = 0.05 + 0.16 * load + 0.22 * land * e; o.twist = Math.sign(side) * 0.3 * e * k; o.head = -0.15 * e;
+        o.arm[lo] = 0.6 + 2.35 * e; o.arm[hi] = 0.6 + 2.1 * e - 0.35 * land * e; o.abd = [0.14, 0.14]; o.elbow[lo] = 0.12; o.elbow[hi] = 0.2 + 0.3 * land * e;
+        o.leg[lo] = 0.5 * load - 0.12 * fly * e + 0.3 * land * e; o.knee[lo] = 0.9 * load + 0.12 + 0.35 * land * e; // 踏み切る足は伸びきる
+        o.leg[hi] = 0.3 * load + 0.75 * fly * e; o.knee[hi] = 0.4 * load + 1.15 * fly * e; o.out[lo] = -0.12 * e * k; o.out[hi] = 0.1; // 反対の足はひざを引き上げる
+        if (rise > 0) { const u = Math.sin(rise * Math.PI); o.hip -= 0.2 * u; o.leg[hi] += 0.7 * u; o.knee[hi] += 0.7 * u; o.knee[lo] += 1.3 * u; }
         break;
       }
       case 'celebrate':
@@ -214,7 +220,7 @@ export class PlayersView {
       default:
         if (m.heading(p)) { const n = Math.abs(Math.sin(m.ball.headT * 7.5)); o.pitch = 0.1; o.head = -0.35 + (1 - n) * 0.35; o.abd = [0.95, 0.95]; o.elbow = [0.7, 0.7]; }
         else if (m.ball.held && m.ball.owner === p.id) { o.pitch += 0.04; o.twist *= 0.4; }
-        else if (m.isGK(p) && sp < 2.5 && hyp(m.ball.x - p.x, m.ball.z - p.z) < 32) { o.hip = 0.82; o.pitch = 0.3; o.leg = [0.4, 0.4]; o.knee = [0.55, 0.55]; o.arm = [0.6, 0.6]; o.abd = [0.55, 0.55]; o.elbow = [0.7, 0.7]; }
+        else if (this.guarding(m, p, v)) this.guard(m, p, v, o, time);
     }
     if (thrower) { o.arm = [2.9, 2.9]; o.abd = [0, 0]; o.elbow = [0.35, 0.35]; o.twist = 0; o.roll = 0; o.hip = 0.88; o.leg = [0.16, -0.2]; o.knee = [0.12, 0.2]; o.pitch = -0.12; o.head = 0;
       if (p.st === 'kick') { // 両足を地面につけたまま、反らした体を戻しながら投げる
@@ -224,13 +230,33 @@ export class PlayersView {
     return o;
   }
 
+  private guarding(m: Match, p: Player, v: Vis) { return p.st === 'run' && m.isGK(p) && m.ball.owner !== p.id && v.w < (v.mode.includes('guard') ? 6.4 : 5.4) && m.inBox(p.team, p.x, p.z); }
+  faceOf(i: number) { return this.vis[i].face; }
+
+  /** キーパーの構え。球へ体を向けたまま、横は足を交差させずに、後ろは小さく下がる */
+  private guard(m: Match, p: Player, v: Vis, o: Pose, time: number) {
+    const b = m.ball, D = hyp(b.x - p.x, b.z - p.z), foe = b.owner >= 0 && m.p[b.owner].team !== p.team, shot = b.owner < 0 && b.shotBy >= 0 && m.p[b.shotBy].team !== p.team && b.vx * m.dir[p.team] < -6;
+    const f = p.face, go = p.vx * Math.cos(f) + p.vz * Math.sin(f), lat = p.vx * Math.sin(f) - p.vz * Math.cos(f), side = clamp(Math.abs(lat) / 2.2, 0, 1), s = Math.sin(v.ph), c = Math.cos(v.ph);
+    const near = foe && D < 6.5 ? smooth((6.5 - D) / 3) : 0, set = shot ? 1 : foe ? smooth((30 - D) / 14) * 0.7 : 0, calm = 1 - Math.max(set, near);
+    o.roll = 0; o.head = -0.12; o.pitch = 0.16 + 0.16 * set + 0.12 * near; o.twist = 0;
+    o.hip = 0.87 - 0.08 * set - 0.13 * near - 0.025 * Math.abs(Math.sin(time * 4.2)) * (shot ? 0 : set); // 細かく弾んで備え、打たれたら止まる
+    const a = clamp(go / 3.2, -1, 1), bend = 0.26 + 0.24 * set + 0.3 * near;
+    o.leg = [bend + s * 0.42 * a, bend - s * 0.42 * a];
+    o.knee = [bend * 1.45 + Math.max(0, c * (a < 0 ? -1 : 1)) * 0.6 * Math.abs(a) + Math.max(0, c) * 0.4 * side, bend * 1.45 + Math.max(0, -c * (a < 0 ? -1 : 1)) * 0.6 * Math.abs(a) + Math.max(0, -c) * 0.4 * side];
+    const open = 0.06 + 0.12 * set + 0.3 * near, step = 0.17 * side * s;
+    o.out = [open + 0.05 * side + step, open + 0.05 * side + step];
+    o.arm = [0.35 + 0.35 * set - 0.25 * near, 0.35 + 0.35 * set - 0.25 * near]; o.abd = [0.3 + 0.35 * set + 0.5 * near, 0.3 + 0.35 * set + 0.5 * near]; o.elbow = [1.1 - 0.3 * set - 0.6 * near, 1.1 - 0.3 * set - 0.6 * near];
+    if (calm > 0.9) { o.arm[0] += s * 0.12 * Math.abs(a); o.arm[1] -= s * 0.12 * Math.abs(a); }
+  }
+
   /** 姿勢が急に変わらないように、前の動きからなめらかにつなぐ */
   private join(v: Vis, o: Pose, st: Player['st'] | 'ref', mode: string, dt: number, cut: boolean) {
     const copy = (a: Pose): Pose => ({ ...a, leg: [...a.leg], knee: [...a.knee], arm: [...a.arm], abd: [...a.abd], elbow: [...a.elbow], out: [...a.out] });
     if (cut || !v.o) { v.o = copy(o); v.mode = mode; v.bt = 9; return; }
-    if (mode !== v.mode) { v.mode = mode; v.from = copy(v.o); v.bt = 0; }
+    if (mode !== v.mode) { v.rise = /^(dive|down|dhead|over|slide)/.test(v.mode); v.mode = mode; v.from = copy(v.o); v.bt = 0; }
     v.bt += dt;
-    const D = (st !== 'ref' && JOIN[st]) || 0.15, u = smooth(v.bt / D), k = 1 - Math.exp(-34 * dt), f = v.from, w = v.o;
+    const D = st === 'run' && v.rise ? 0.4 : (st !== 'ref' && JOIN[st]) || 0.15, // 倒れた所からは、ゆっくり起き上がる
+      u = smooth(v.bt / D), k = 1 - Math.exp(-34 * dt), f = v.from, w = v.o;
     if (u < 1 && f) {
       for (const n of KEYS) o[n] = f[n] + (o[n] - f[n]) * u;
       for (const n of [...PAIRS, ...LEGS]) for (const j of [0, 1]) o[n][j] = f[n][j] + (o[n][j] - f[n][j]) * u;
@@ -348,12 +374,19 @@ export class PlayersView {
       if (p) this.touch(m, p, v, x, z, ball, (1 - alpha) / 60, dt);
       const c = v.c, w = c ? v.cw : 0, S = this.size[i];
       const o = this.pose(m, p, v, v.w, time, i);
-      const crouch = !!p && p.st === 'run' && o.hip === 0.82, thr = !!p && m.restart?.type === 'throwin' && m.restart.taker === i;
+      const crouch = !!p && this.guarding(m, p, v) ? 'guard' : '', thr = !!p && m.restart?.type === 'throwin' && m.restart.taker === i;
       this.join(v, o, p?.st ?? 'ref', `${p?.st}${crouch}${thr || v.thrown}${!!p && m.heading(p)}${v.toss}`, dt, jumped);
       if (jumped) { v.c = null; v.cw = 0; v.sh.set(0, 0, 0); v.fix[0].set(0, 0, 0); v.fix[1].set(0, 0, 0); }
+      if (gk && v.reach > 0.02 && p.st === 'run' && v.hy > 2.3 * S / SCALE) { // 高い球には、片ひざを上げて跳びつく
+        const l = clamp((v.hy - 2.3 * S / SCALE) / 0.6, 0, 1) * v.reach; y += 0.42 * l; o.leg[0] += 0.75 * l; o.knee[0] += 0.9 * l; o.leg[1] -= 0.15 * l; o.pitch -= 0.15 * l;
+      }
       if (gk && v.reach > 0.02 && p.st === 'run') { // 低い球には、ひざを曲げて体ごとかがむ
         const l = clamp((1.15 - v.hy) / 0.95, 0, 1) * v.reach;
         o.hip -= 0.24 * l; o.pitch += 0.5 * l; o.leg = [o.leg[0] + 0.55 * l, o.leg[1] + 0.2 * l]; o.knee = [o.knee[0] + 0.85 * l, o.knee[1] + 0.8 * l];
+      }
+      if (gk && p.st === 'dive') { // 真上の球では、手が届く高さまでだけ跳ぶ。低い球では浮かない
+        const k = Math.min(1, Math.abs(p.diveZ) * 1.15), hi = v.reach > 0.3 ? v.hy : 1.2;
+        y = Math.min(y, Math.max(0, hi - (2.35 - 1.7 * k) * S / SCALE) / SCALE + 0.02 * k);
       }
       if (p?.st === 'jump') { if (c?.kind === 'head') v.low = true; if (v.low) y = 0; } else v.low = false;
       const air = p && (p.st === 'dhead' || p.st === 'over' || p.st === 'volley');
@@ -423,7 +456,7 @@ export class PlayersView {
           if (gap < 0) { const fl = hyp(hp.x, hp.z) || 1e-3; if (hp.y > BALL_R * 0.8) an.y -= gap; else { an.x -= (hp.x / fl) * gap; an.z -= (hp.z / fl) * gap; } moved = true; }
         }
         an.sub(raw); chase(v.fix[j], an, dt * (p?.st === 'kick' || air ? 30 : ball.distanceTo(raw) < 0.6 ? 16 : 9)); an.copy(raw).add(v.fix[j]); moved ||= v.fix[j].lengthSq() > 1e-6;
-        if (p?.st !== 'dive' && !air && sh.y <= 0.02 && y < 0.02) { // 靴の底を地面より下げない
+        if (!air && sh.y <= 0.02 && y < 0.02) { // 靴の底を地面より下げない
           const E = F[j].elements, low = Math.min(E[5] * -0.062 + E[9] * 0.14, E[5] * -0.062 + E[9] * -0.045) + an.y;
           if (low < 0) { an.y -= low; moved = true; }
         }

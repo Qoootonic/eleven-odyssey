@@ -5,7 +5,7 @@ import { flagImg } from '../data/flags.ts';
 import { teamOf } from '../data/teams/index.ts';
 import { CALL, canMove, moveClub, newCareer, trainMe, type Career, type CareerPos, type CareerType } from '../modes/career.ts';
 import { commit, save } from '../save.ts';
-import { settings, type SkillId } from '../settings.ts';
+import { settings, SKILL_NAMES } from '../settings.ts';
 import type { Look, PlayerData, TeamData } from '../sim/types.ts';
 import { overall } from '../team.ts';
 import { teamLabel } from './comp.ts';
@@ -37,7 +37,7 @@ export function careerNew(d: CareerDeps, first = 'go') {
     ${d.choice(h, 'pos', 'ポジション', form.pos, POS, (v) => { form.pos = v; redo(); })}
     ${d.choice(h, 'type', '得意なこと', form.type, TYPE, (v) => { form.type = v; redo(); })}
     <div class="row"><span class="lab">クラブ</span>${btn('club', teamLabel(form.club))}<span class="lab2">めざす代表</span>${btn('country', teamLabel(form.country))}</div>
-    ${d.choice(h, 'skill', '相手の強さ', settings.skill, [['easy', '弱い'], ['normal', '普通'], ['hard', '強い']] as [SkillId, string][], (v) => { settings.skill = v; redo(); })}
+    ${d.choice(h, 'skill', '敵の強さ', settings.skill, SKILL_NAMES, (v) => { settings.skill = v; redo(); })}
     ${d.choice(h, 'half', '前後半', String(form.half), [['3', '3分'], ['5', '5分'], ['7', '7分'], ['10', '10分']], (v) => { form.half = +v; redo(); })}
     <p class="note">クラブのリーグ戦で、作った選手だけを操作します。良い働きで代表の評価が${CALL}になると、シーズンの後に代表へ選ばれ、世界大会に出られます。</p></div></section>`, h, d.title, first || undefined);
   textInput(d.ui.root, (_, v) => { form.name = v; }, redo);

@@ -22,7 +22,7 @@ import { bracketHtml, compRank, fixturesHtml, natBtn, rankHtml, tablesHtml, team
 import { QualityCtl } from './render/quality.ts';
 import { AIRS, freeze, Match, mvp, rating, SUPERS, thaw } from './sim/match.ts';
 import { Touch } from './input/touch.ts';
-import { DEFAULT_POS, saveSettings, settings, type SkillId } from './settings.ts';
+import { DEFAULT_POS, saveSettings, settings, SKILL_NAMES } from './settings.ts';
 import { NetGame } from './net/game.ts';
 import { DIRECT_GAP, RELAY_GAP } from './net/link.ts';
 import { pickKits, swapKit } from './ui/clash.ts';
@@ -121,7 +121,7 @@ function editPick(now = 'japan') {
 /** お題の一覧 */
 function challenges(first = '') {
   const h: Record<string, () => void> = { back: more };
-  const skill = choice(h, 'skill', '強さ', settings.skill, SKILL_NAMES, (v) => { settings.skill = v; saveSettings(); challenges(`skill-${v}`); });
+  const skill = choice(h, 'skill', '敵の強さ', settings.skill, SKILL_NAMES, (v) => { settings.skill = v; saveSettings(); challenges(`skill-${v}`); });
   const got = Object.values(save.stars).reduce((a, b) => a + b, 0);
   ui.show(`<section class="screen over comp"><div class="head"><h2>チャレンジ</h2><span class="grow">★ ${got} / ${CHALLENGES.length * 3}</span>${skill}<button class="btn" data-nav="back"><span>もどる</span></button></div><div class="list body chals">${CHALLENGES.map((d) => {
     h[d.id] = () => challenge(d);
@@ -187,14 +187,13 @@ function setup() {
   const leave = f ? () => comp(game.comp!) : pick.pk || pick.mode !== 'play' ? more : title;
   const h: Record<string, () => void> = { home: cyc('home'), away: cyc('away'), go: () => (pick.pk ? startPk() : safeKickoff()), back: leave, venue: () => venue(), uni: () => uniform(), team: () => teamBoard(pick.home, setup), team2: () => teamBoard(pick.away, setup) };
   const duo = pick.mode === 'duo', c = game.comp && compOf(game.comp);
-  const skill = choice(h, 'skill', '強さ', settings.skill, SKILL_NAMES, (v) => { settings.skill = v; saveSettings(); setup(); });
+  const skill = choice(h, 'skill', '敵の強さ', settings.skill, SKILL_NAMES, (v) => { settings.skill = v; saveSettings(); setup(); });
   const tie = choice(h, 'tie', '同点なら', pick.tie, [['draw', '引き分け'], ['extra', '延長とPK戦'], ['pk', 'PK戦']], (v) => { pick.tie = v; setup(); });
   for (const n of [3, 5, 7, 10]) h[`m${n}`] = () => { pick.half = n; setup(); };
   ui.show(`<section class="screen setup"><h2>${f ? `${KIND[game.comp!]}　${roundName(c!, f.round, f)}` : pick.pk ? 'PK戦の準備' : duo ? '2人対戦' : pick.mode === 'coach' ? '監督モード' : 'エキシビション'}</h2><div class="versus">${side('home', `${duo ? '1P' : 'あなた'}${change}`)}<div class="mid"><div class="vs"><b>VS</b><i>${pick.pk ? 'PK' : `${c ? c.half : pick.half}<small>分</small>`}</i></div>${ballSvg}</div>${side('away', `${duo ? '2P' : '相手'}${change}`)}</div>
     <div class="row opts">${f || duo ? '' : skill}${f && game.comp !== 'career' ? choice(h, 'mode', '遊び方', pick.mode, [['play', '操作する'], ['coach', '監督として指示']] as [Mode, string][], (v) => { pick.mode = v; setup(); }) : ''}${pick.pk || f ? '' : `<div class="row"><span class="lab">前後半</span>${[3, 5, 7, 10].map((n) => `<button class="btn ${pick.half === n ? 'on' : ''}" data-nav="m${n}"><span>${n}分</span></button>`).join('')}</div>${tie}`}
     ${game.comp === 'career' ? '' : `<button class="btn" data-nav="team"><span>${duo ? '1P' : ''}編成${duo ? '' : 'と戦術'}</span></button>`}${duo ? '<button class="btn" data-nav="team2"><span>2P編成</span></button>' : ''}<button class="btn" data-nav="uni"><span>服</span></button><button class="btn" data-nav="venue"><span>会場：${esc(VENUES[pick.venue].name)}</span></button><div class="row end"><button class="btn" data-nav="back"><span>もどる</span></button><button class="btn primary" data-nav="go"><span>${pick.pk ? 'はじめる' : 'キックオフ'}</span></button></div></div></section>`, h, leave, document.querySelector('.setup') ? undefined : 'go');
 }
-const SKILL_NAMES: [SkillId, string][] = [['easy', '弱い'], ['normal', '普通'], ['hard', '強い']];
 /** 会場と芝を、実際の3D表示を見ながら選ぶ */
 function venue(done: () => void = setup) {
   view.wide = 1;
@@ -519,7 +518,7 @@ function common(h: Record<string, () => void>, redo: () => void, all = false) {
   }, redo);
   h.back = title;
   return `<div class="row"><span class="lab">あなたのチーム</span><button class="btn" data-nav="me"><span>${teamLabel(plan.me)}</span></button></div>
-    ${choice(h, 'skill', '相手の強さ', settings.skill, SKILL_NAMES, (v) => { settings.skill = v; saveSettings(); redo(); })}
+    ${choice(h, 'skill', '敵の強さ', settings.skill, SKILL_NAMES, (v) => { settings.skill = v; saveSettings(); redo(); })}
     ${choice(h, 'half', '前後半', String(plan.half), [['3', '3分'], ['5', '5分'], ['7', '7分'], ['10', '10分']], (v) => { plan.half = +v; redo(); })}`;
 }
 function cupSetup() {

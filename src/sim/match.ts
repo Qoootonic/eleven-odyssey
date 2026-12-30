@@ -24,12 +24,14 @@ const TRICK_LEN: Record<Trick, number> = { feint: 0.44, cut: 0.4 }, FAKE = 0.17;
 const DASH_LEN = 2.2;
 export const superOf = (p: { no: number; name: string }) => ((p.no * 3 + p.name.length) % 4) + 1;
 
-/** CPUの強さ */
+/** CPUの強さ。画面では、弱い方から1〜5 */
 export interface Skill { think: number; err: number; press: number; speed: number; react: number; steal: number; /** 人のパスを読んで動き出すまでの秒数と、足を伸ばしてカットする確かさ */ read: number; cut: number }
-export const SKILLS: Record<'easy' | 'normal' | 'hard', Skill> = {
+export const SKILLS: Record<'easy' | 'normal' | 'hard' | 'pro' | 'max', Skill> = {
   easy: { think: 0.36, err: 1.7, press: 0.55, speed: 0.92, react: 0.09, steal: 0.6, read: 0.6, cut: 0.3 },
   normal: { think: 0.24, err: 1, press: 0.85, speed: 0.97, react: 0.03, steal: 0.9, read: 0.42, cut: 0.48 },
   hard: { think: 0.14, err: 0.7, press: 1, speed: 1.02, react: 0, steal: 1.15, read: 0.22, cut: 0.72 },
+  pro: { think: 0.125, err: 0.62, press: 1, speed: 1.035, react: -0.01, steal: 1.25, read: 0.18, cut: 0.78 },
+  max: { think: 0.1, err: 0.52, press: 1, speed: 1.052, react: -0.02, steal: 1.4, read: 0.13, cut: 0.85 },
 };
 
 export interface TeamState {
@@ -43,6 +45,8 @@ export interface TeamState {
   stats: Stats;
   human: boolean;
   skill: Skill;
+  /** CPUが、ゴール前で続けて回したパスの数 */
+  chain?: number;
   gk: number;
   /** AIの役割 */
   chaser: number;
@@ -500,12 +504,14 @@ export class Match {
     // 自動の選手切替（相手ボールで明らかに別の選手が近いとき）
     if (this.phase === 'play' && !mine && c.swCool <= 0 && !pad.long && p.st === 'run') {
       const n = this.bestDefender(t, -1);
-      if (n !== c.cur && this.defCost(this.p[n]) + 7 < this.defCost(p)) { c.cur = n; c.swCool = 0.9; }
+      if (n !== c.cur && this.defCost(this.p[n]) + 7.5 < this.defCost(p)) { c.cur = n; c.swCool = 1.2; }
     }
     if (this.phase === 'play' && loose && mine && c.swCool <= 0) {
       let n = this.pass && this.pass.team === t ? this.pass.to : -1;
-      if (n < 0) n = this.fastest(t);
-      if (n >= 0 && n !== c.cur && !this.p[n].off) { c.cur = n; c.swCool = 0.35; }
+      const to = n >= 0;
+      if (!to) n = this.fastest(t);
+      // こぼれ球では、はっきり先に着ける選手がいる時だけ替える（印が行ったり来たりしないように）
+      if (n >= 0 && n !== c.cur && !this.p[n].off && (to || this.reachTime(this.p[n]).t + 0.3 < this.reachTime(p).t)) { c.cur = n; c.swCool = to ? 0.35 : 0.7; }
     }
   }
   heading(p: Player) { return this.ball.head === p.id && this.ball.owner === p.id; }
@@ -641,6 +647,7 @@ export class Match {
         const burst = p.pace > 1 ? 1 - clamp(((p.dashT ?? 0) - 1) / (DASH_LEN - 1), 0, 1) : 0;
         if (has) v *= heads ? 1.06 + 0.06 * burst : p.sprint ? (p.pace > 1 ? 0.97 + 0.12 * burst : 0.9) : 0.95;
         else v *= 1 + 0.05 * burst;
+        if (this.isGK(p) && !has && this.inBox(p.team, p.x, p.z)) { acc = 24; if (!p.sprint) v = Math.min(v, 5.2); } // 球へ体を向けたまま、足を交差させずに動く
         if (p.st === 'kick') v *= 0.6;
         if (d < 1.6) v = Math.min(v, d * 5);
         if (d > 0.06 && !locked) { wx = (dx / d) * v; wz = (dz / d) * v; }

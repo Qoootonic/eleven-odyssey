@@ -3,7 +3,7 @@ import { ALL, FIXED, teamOf } from '../data/teams/index.ts';
 import { nextFor, place, roundName, strength, table } from '../modes/cup.ts';
 import { askWage, bidFor, build, buy, canSell, DIVS, divOf, DRILLS, FAC_IDS, FACS, fire, FOUND, haggle, hire, ITEMS, keepCost, MEN_MAX, OFFER_END, myId, newClub, PICKUPS, potRank, renew, ROLE_IDS, ROLES, SEATS, seats, sell, sign, signFee, staffWages, started, syncClub, upCost, valueOf, wages, yen, type Club, type Drill, type Man, type Report, type Role } from '../modes/club.ts';
 import { commit, save } from '../save.ts';
-import { saveSettings, settings, type SkillId } from '../settings.ts';
+import { saveSettings, settings, SKILL_NAMES } from '../settings.ts';
 import type { PlayerData } from '../sim/types.ts';
 import { overall } from '../team.ts';
 import { STAT } from '../custom.ts';
@@ -56,7 +56,7 @@ export function clubNew(d: ClubDeps, done: () => void, first = 'go') {
   }
   d.ui.show(`<section class="screen over comp cset club"><div class="head"><h2>経営モード</h2><span class="grow"></span>${btn('back', 'もどる')}${btn('go', 'はじめる', 'primary')}</div><div class="list body conf">
     ${d.choice(h, 'how', 'クラブ', form.how, [['buy', '3部のクラブを買い取る'], ['own', '新しいクラブを作る']], (v) => { form.how = v; redo(); })}${body}
-    ${d.choice(h, 'skill', '相手の強さ', settings.skill, [['easy', '弱い'], ['normal', '普通'], ['hard', '強い']] as [SkillId, string][], (v) => { settings.skill = v; saveSettings(); redo(); })}
+    ${d.choice(h, 'skill', '敵の強さ', settings.skill, SKILL_NAMES, (v) => { settings.skill = v; saveSettings(); redo(); })}
     ${d.choice(h, 'half', '前後半', String(form.half), [['3', '3分'], ['5', '5分'], ['7', '7分'], ['10', '10分']], (v) => { form.half = +v; redo(); })}
     <p class="note">選手の獲得、契約、育成、お金、施設を任されます。3部から1部へ上がり、1部で2位以内に入ると世界クラブ大会に出られます。試合は、自分で操作する・監督として指示する・結果だけ見る、から毎回選べます。クラブも選手も会社も、すべて架空です。</p></div></section>`, h, d.title, first || undefined);
   textInput(d.ui.root, (k, v) => { if (k === 'name') form.name = clean(v); else form.code = clean(v); }, redo);

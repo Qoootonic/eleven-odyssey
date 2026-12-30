@@ -4,6 +4,7 @@ import { HL, HW } from '../sim/const.ts';
 import type { Match } from '../sim/match.ts';
 import { clamp, hyp } from '../sim/util.ts';
 import { BALL_R, PlayersView } from './players.ts';
+import { landing } from '../sim/ball.ts';
 import { flagUrl } from '../data/flags.ts';
 import type { DayTime } from '../save.ts';
 import type { Restart, Weather } from '../sim/types.ts';
@@ -66,6 +67,10 @@ export class View {
   private crowd = 0.2;
   /** 1=会場全体を見渡す、0=試合の視点 */
   wide = 0;
+  /** ダッシュの光を出しておく残り秒 */
+  private fast = [0, 0];
+  /** 操作する選手が替わった時の、印のずれ */
+  private glide = [{ id: -1, x: 0, z: 0 }, { id: -1, x: 0, z: 0 }];
 
   constructor(canvas: HTMLCanvasElement) {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -95,7 +100,7 @@ export class View {
     this.ball.castShadow = true;
     const flat = (geo: THREE.BufferGeometry, color: string, opacity: number, y: number) => {
       const m = new THREE.Mesh(geo.rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-      m.position.y = y; this.scene.add(m); return m;
+      m.position.y = y; m.renderOrder = -10 + y * 100; this.scene.add(m); return m; // 重なる順をいつも同じにする（網などと入れ替わって、ちらつかないように）
     };
     this.blob = flat(new THREE.CircleGeometry(0.24, 20), '#04180a', 0.5, 0.03);
     this.land = flat(new THREE.RingGeometry(0.62, 0.78, 28), '#ffffff', 0.65, 0.03);
@@ -193,9 +198,9 @@ export class View {
     this.blob.scale.setScalar(1 + by * 0.12);
     // 浮き球の落下点
     let showLand = false;
-    if (b.owner < 0 && b.shotBy < 0 && by > 1.2 && m.phase === 'play') {
-      const i = m.path.findIndex((q, k) => k > 0 && q.y <= 0.05);
-      if (i > 0) { showLand = true; this.land.position.x = m.path[i].x; this.land.position.z = m.path[i].z; }
+    if (b.owner < 0 && b.shotBy < 0 && by > (this.land.visible ? 0.35 : 1.2) && m.phase === 'play') {
+      const q = landing(b);
+      if (q) { showLand = true; this.land.position.x = q.x; this.land.position.z = q.z; }
     }
     this.land.visible = showLand && !show;
     const goal = m.phase === 'goal';
@@ -208,14 +213,21 @@ export class View {
       tr.visible = false;
       if (m.hideCursor || show) { r.visible = false; continue; }
       r.visible = m.teams[t].human && !!c && !c.off && m.phase !== 'goal' && !this.attract && this.wide < 0.3;
-      if (r.visible) { const q = this.players.pos[c.id]; r.position.x = q.x; r.position.z = q.z; r.rotation.y = -c.face; }
+      if (r.visible) { // 選手が替わった時は、ぱっと飛ばずに素早く滑って移る
+        const q = this.players.pos[c.id], g = this.glide[t], k = Math.exp(-16 * dt), f = -this.players.faceOf(c.id);
+        if (g.id !== c.id) { const far = g.id < 0 || cut || hyp(r.position.x - q.x, r.position.z - q.z) > 45; g.x = far ? 0 : r.position.x - q.x; g.z = far ? 0 : r.position.z - q.z; g.id = c.id; }
+        g.x *= k; g.z *= k; r.position.x = q.x + g.x; r.position.z = q.z + g.z;
+        r.rotation.y += Math.atan2(Math.sin(f - r.rotation.y), Math.cos(f - r.rotation.y)) * (1 - Math.exp(-14 * dt));
+      } else this.glide[t].id = -1;
       // ダッシュ中は足元の輪が大きくなり、後ろに光の尾が伸びる
-      const sp = c ? hyp(c.vx, c.vz) : 0, on = r.visible && c.sprint && sp > 6.8 && m.phase === 'play';
+      const sp = c ? hyp(c.vx, c.vz) : 0, now = r.visible && c.sprint && sp > (this.fast[t] > 0 ? 6 : 6.8) && m.phase === 'play';
+      this.fast[t] = !r.visible ? 0 : now ? 0.35 : this.fast[t] - dt; // 一瞬だけ緩めた時は、消さずに続ける
+      const on = this.fast[t] > 0;
       const f = this.dash[t] += ((on ? 1 : 0) - this.dash[t]) * Math.min(1, dt * (on ? 9 : 6));
       r.scale.setScalar(1 + f * 0.22);
       if (r.visible && f > 0.04) {
-        tr.visible = true; tr.position.x = r.position.x; tr.position.z = r.position.z; tr.rotation.y = -Math.atan2(c.vz, c.vx);
-        tr.scale.set(f * (4 + Math.sin(this.time * 30) * 0.3), 1, 1.5); (tr.material as THREE.MeshBasicMaterial).opacity = f;
+        tr.visible = true; tr.position.x = r.position.x; tr.position.z = r.position.z; if (sp > 2) tr.rotation.y = -Math.atan2(c.vz, c.vx);
+        tr.scale.set(f * 4, 1, 1.5); (tr.material as THREE.MeshBasicMaterial).opacity = f;
       }
     }
 

@@ -67,7 +67,7 @@ export function keeperStep(m: Match, g: Player) {
   if (own && own.team === opp) {
     const dist = hyp(own.x - gx, own.z);
     const cover = m.mates(g.team).some((q) => q !== g && (q.x - gx) * d < (own.x - gx) * d + 0.5 && hyp(q.x - own.x, q.z - own.z) < 9);
-    if (rush || (!cover && dist < 21 && Math.abs(own.z) < 17)) { g.tx = b.x + own.vx * 0.15; g.tz = b.z + own.vz * 0.15; g.sprint = true; return; }
+    if (rush || (!cover && dist < 21 && Math.abs(own.z) < 17)) { g.tx = b.x + own.vx * 0.15; g.tz = b.z + own.vz * 0.15; g.sprint = rush || hyp(b.x - g.x, b.z - g.z) > 4.5; return; } // 近くまで来たら、腰を落として間合いを詰める
   } else if (!own && b.shotBy < 0) {
     const me = m.reachTime(g, 2.5);
     if (m.inBox(g.team, me.x, me.z) || rush) {

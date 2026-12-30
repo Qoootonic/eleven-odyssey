@@ -1,7 +1,7 @@
 import { atan2, cos, exp, pow, sin } from './dmath.ts';
 import { DT, HL, HW } from './const.ts';
 import type { Match } from './match.ts';
-import type { Player, TeamId } from './types.ts';
+import type { Kick, Player, TeamId } from './types.ts';
 import { angDiff, clamp, hyp, lerp } from './util.ts';
 
 /** 陣形の中での持ち場 */
@@ -60,6 +60,7 @@ export function aiTeam(m: Match, t: TeamId) {
   const human = ts.human ? m.ctrl[t].cur : -1;
   const ready = m.phase === 'ready';
   const att = own ? own.team === t : m.poss === t;
+  if (!att) ts.chain = 0;
 
   if (refresh && !ready) {
     ts.chaser = ts.cover = -1;
@@ -191,7 +192,11 @@ function carrier(m: Match, p: Player) {
   p.think -= DT;
   if (p.think > 0) return;
   p.think = sk.think * m.rng.range(0.7, 1.3);
-  const pr = m.pressure(p), bx = p.x * d;
+  const pr = m.pressure(p), bx = p.x * d, ts = m.teams[t];
+  // ゴール前で回し続けない：自陣では早く前へ運ぶか蹴り出し、相手ゴール前では思い切って打つ
+  const deep = clamp((-bx - 24) / 10, 0, 1), fin = Math.abs(p.z) < 22 ? clamp((bx - 24) / 12, 0, 1) : 0;
+  if (!deep && !fin) ts.chain = 0;
+  const n = Math.min(4, ts.chain ?? 0), pass = (k: Kick) => { if (deep || fin) ts.chain = n + 1; m.startKick(p, k); };
   const noise = 0.1 * sk.err;
   let best = -1e9, act: () => void = () => {};
   const opt = (u: number, f: () => void) => { const v = u + m.rng.range(-noise, noise); if (v > best) (best = v), (act = f); };
@@ -208,7 +213,7 @@ function carrier(m: Match, p: Player) {
         if (u > 0.03 && u < 0.7 && hyp(p.x + (gx - p.x) * u - q.x, p.z * (1 - u) - q.z) < 0.9) blk++;
       }
       const G = m.p[m.teams[o].gk], side = G.z > p.z * 0.1 ? -1 : 1;
-      opt(g * 2.75 * (blk ? 0.6 : 1) + (g > 0.42 ? 0.25 : 0) + pr * g * 0.3, () => {
+      opt(g * 2.75 * (blk ? 0.6 : 1) + fin * 0.07 * n + (g > 0.42 ? 0.25 : 0) + pr * g * 0.3, () => {
         const pow = clamp(0.28 + D * 0.014 + m.rng.range(-0.1, 0.12), 0.2, 0.8);
         m.startKick(p, { kind: 'shot', c: pow, dx: d, dz: 0, t: 0.12, aimZ: side * m.rng.range(1.7, 3.1) });
       });
@@ -228,7 +233,7 @@ function carrier(m: Match, p: Player) {
       const sc = (sp / 12) * 0.6 + value(m, t, ex, wing ? 0 : ez) * 1.5 - out - Math.abs(angDiff(a, p.face)) * 0.06 - (bx > 38 && Math.abs(ez) > Math.abs(p.z) ? 0.25 : 0);
       if (sc > bs) (bs = sc), (ba = a), (space = sp);
     }
-    opt(0.2 + 0.36 * (space / 12) - pr * 0.24 - (bx < -25 ? 0.18 : 0), () => {
+    opt(0.2 + 0.36 * (space / 12) - pr * 0.24 - (bx < -25 ? (pr < 0.35 ? 0.04 : 0.18) : 0) + deep * 0.05 * n, () => {
       p.tx = p.x + cos(ba) * 5; p.tz = clamp(p.z + sin(ba) * 5, -HW + 1, HW - 1);
       p.sprint = space > 5 || pr > 0.4;
     });
@@ -258,14 +263,15 @@ function carrier(m: Match, p: Player) {
     const like = (tc.style === 'side' && Math.abs(qs.w) > 0.7 && qs.d > 0.05) || (tc.style === 'center' && Math.abs(qs.w) < 0.5 && qs.d > 0.3) ? (tc.style === 'side' ? 0.045 : 0.07) : 0;
     if (D < 34) {
       const s = laneSafety(m, t, b.x, b.z, q.x + q.vx * 0.5, q.z + q.vz * 0.5, 13 + D * 0.32);
-      opt(-0.02 + s * (0.3 + gain * 1.7 + open * 0.2) - (1 - s) * (0.42 + own3) + pr * 0.1 - (qgk ? 0.22 : 0) - (D < 8 ? 0.06 : 0) + like + want + (quick ? gain * 0.5 : 0),
-        () => m.startKick(p, { kind: 'pass', c: 0.4, dx: q.x - p.x, dz: q.z - p.z, t: 0.06, target: q.id }));
+      opt(-0.02 + s * (0.3 + gain * 1.7 + open * 0.2) - (1 - s) * (0.42 + own3) + pr * 0.1 - (qgk ? 0.22 : 0) - (D < 8 ? 0.06 : 0) + like + want + (quick ? gain * 0.5 : 0)
+        - deep * (q.x * d < -30 ? 0.12 + 0.12 * n : 0.03 * n) - fin * (gain < 0.04 ? 0.06 + 0.09 * n : 0.02 * n),
+        () => pass({ kind: 'pass', c: 0.4, dx: q.x - p.x, dz: q.z - p.z, t: 0.06, target: q.id }));
     }
     const cross = bx > 27 && Math.abs(p.z) > 11 && q.x * d > 34 && Math.abs(q.z) < 13;
     if ((D > 20 && !qgk) || cross) {
       const s = laneSafety(m, t, b.x, b.z, q.x + q.vx, q.z + q.vz, 0, true);
-      opt((cross ? 0.5 : -0.04) + s * (0.24 + gain * 0.85 + open * 0.24) - (1 - s) * (cross ? 0.16 : 0.34) + (gk ? 0.05 : 0) + like + want * 0.8 + (quick && !cross ? 0.08 : 0),
-        () => m.startKick(p, { kind: 'long', c: 0.5, dx: q.x - p.x, dz: q.z - p.z, t: 0.1, target: q.id }));
+      opt((cross ? 0.5 : -0.04) + s * (0.24 + gain * 0.85 + open * 0.24) - (1 - s) * (cross ? 0.16 : 0.34) + (gk ? 0.05 : 0) + like + want * 0.8 + (quick && !cross ? 0.08 : 0) + deep * (0.04 + 0.06 * n),
+        () => pass({ kind: 'long', c: 0.5, dx: q.x - p.x, dz: q.z - p.z, t: 0.1, target: q.id }));
     }
     // 裏へのスルーパス
     if (!qgk && !gk && q.x * d > bx - 3 && q.x * d > line - 9 && D < 32 && bx > -20) {
@@ -276,7 +282,7 @@ function carrier(m: Match, p: Player) {
     }
   }
   // 逃げのクリア
-  if (bx < -26) opt(-0.02 + pr * 0.3, () => m.startKick(p, { kind: 'clear', c: 0.6, dx: d, dz: Math.sign(p.z) * 0.6, t: 0.06 }));
+  if (bx < -26) opt(-0.02 + pr * 0.3 + deep * (gk ? 0.04 : 0.07) * n, () => m.startKick(p, { kind: 'clear', c: 0.6, dx: d, dz: Math.sign(p.z) * 0.6, t: 0.06 }));
   act();
 }
 

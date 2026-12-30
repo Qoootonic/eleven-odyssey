@@ -66,7 +66,7 @@ func load(exe string) (*game, error) {
 // Windows の設定に左右されないよう、種類は自分で決める
 var kinds = map[string]string{".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".mp3": "audio/mpeg"}
 
-func (g *game) handler(host string) http.Handler {
+func (g *game) handler(host string, u *updater) http.Handler {
 	site, _ := url.Parse(g.Site)
 	out := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(site)
@@ -81,8 +81,12 @@ func (g *game) handler(host string) http.Handler {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		// オンライン対戦の待ち合わせと、新しい版の確認だけは公開先へつなぐ
-		if strings.HasPrefix(r.URL.Path, "/api/room/") || r.URL.Path == "/version.json" {
+		if r.URL.Path == "/update" {
+			u.ServeHTTP(w, r)
+			return
+		}
+		// オンライン対戦の待ち合わせだけは公開先へつなぐ
+		if strings.HasPrefix(r.URL.Path, "/api/room/") {
 			out.ServeHTTP(w, r)
 			return
 		}

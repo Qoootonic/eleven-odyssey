@@ -4,6 +4,7 @@ package main
 import (
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"unsafe"
 
@@ -85,7 +86,8 @@ func (f *full) flip(h uintptr) bool {
 
 func main() {
 	// 2つ目を開いたら、先に開いている方を前に出す（同じセーブを取り合わないように）
-	if _, err := windows.CreateMutex(nil, false, u16("Local\\ElevenOdyssey")); err == windows.ERROR_ALREADY_EXISTS {
+	only, err := windows.CreateMutex(nil, false, u16("Local\\ElevenOdyssey"))
+	if err == windows.ERROR_ALREADY_EXISTS {
 		if h, _, _ := find.Call(0, uintptr(unsafe.Pointer(u16(title)))); h != 0 {
 			show.Call(h, 9)
 			front.Call(h)
@@ -112,7 +114,6 @@ func main() {
 	if err != nil {
 		fail("ゲームの準備ができませんでした。パソコンを再起動してから、もう一度開いてください。\n" + err.Error())
 	}
-	go func() { _ = http.Serve(l, g.handler(l.Addr().String())) }()
 
 	if v, err := webviewloader.GetInstalledVersion(); err != nil || v == "" {
 		if say("画面を出すための Microsoft の無料の部品（WebView2）が入っていません。\n配布ページを開きますか？\n\n「エバーグリーン ブートストラップ」を入れてから、もう一度このゲームを開いてください。", windows.MB_YESNO|windows.MB_ICONINFORMATION) == 6 {
@@ -120,6 +121,7 @@ func main() {
 		}
 		return
 	}
+	go func() { _ = http.Serve(l, g.handler(l.Addr().String(), startUpdate(g, exe, dir))) }()
 	sw, _, _ := metric.Call(0)
 	sh, _, _ := metric.Call(1)
 	w := uint(sw) * 8 / 10
@@ -130,11 +132,19 @@ func main() {
 	if v == nil {
 		fail("画面を開けませんでした。パソコンを再起動してから、もう一度開いてください。")
 	}
-	defer v.Destroy()
 	f := &full{}
 	_ = v.Bind("winFull", func() bool { return f.flip(uintptr(v.Window())) })
 	_ = v.Bind("winUpdate", func() { open(g.Site + "/?win") })
+	again := false // 窓を閉じる時と同じ手順で終わり、セーブを書き終えさせる
+	_ = v.Bind("winRestart", func() { again = true; v.Destroy() })
 	v.SetSize(640, 360, webview2.HintMin)
 	v.Navigate("http://" + l.Addr().String() + "/")
 	v.Run()
+	if again { // 入れ替えた新しい版を開く。セーブと「2つ目」の印は先に手放す
+		l.Close()
+		_ = windows.CloseHandle(only)
+		if err := exec.Command(exe).Start(); err != nil {
+			fail("新しい版を開けませんでした。もう一度ゲームを開いてください。\n" + err.Error())
+		}
+	}
 }

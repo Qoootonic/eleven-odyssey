@@ -3,12 +3,13 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { crc32, deflateRawSync } from 'node:zlib';
 
-export const SITE = 'https://eleven-odyssey.qoootonic.workers.dev', EXE = 'download/ElevenOdyssey.exe';
+/** 公開先。確認用に、ほかの場所を指す Windows 版も作れる */
+export const SITE = process.env.WIN_SITE ?? 'https://eleven-odyssey.qoootonic.workers.dev', EXE = 'download/ElevenOdyssey.exe';
 
 /** 入れ物のソースの印 */
 export function sourceHash(dir = 'windows') {
   const h = createHash('sha256');
-  for (const f of ['go.mod', 'go.sum', 'main_windows.go', 'serve.go', 'winres/winres.json']) h.update(readFileSync(`${dir}/${f}`));
+  for (const f of ['go.mod', 'go.sum', 'main_windows.go', 'serve.go', 'update.go', 'winres/winres.json']) h.update(readFileSync(`${dir}/${f}`));
   return h.digest('hex').slice(0, 16);
 }
 
@@ -36,8 +37,9 @@ export function pack(dist: string) {
   const v = h.digest('hex').slice(0, 12), out = Buffer.concat([base, zip([['windows.json', Buffer.from(JSON.stringify({ site: SITE, v }))], ...files], base.length)]);
   if (out.length > 25 * 1024 * 1024) throw Error('Windows版が、Cloudflare に置ける大きさ（25MB）を超えました');
   mkdirSync(`${dist}/download`, { recursive: true });
-  writeFileSync(`${dist}/${EXE}`, out); writeFileSync(`${dist}/version.json`, JSON.stringify({ v, size: out.length }));
+  writeFileSync(`${dist}/${EXE}`, out); writeFileSync(`${dist}/version.json`, JSON.stringify({ v, size: out.length, sha256: createHash('sha256').update(out).digest('hex') }));
   return out.length;
 }
 
 if (process.argv[2] === 'hash') console.log(sourceHash('.'));
+if (process.argv[2] === 'pack') pack(process.argv[3]);

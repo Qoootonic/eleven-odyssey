@@ -30,3 +30,24 @@ it('浮き球の落下点の印は、飛んでいる間ほとんど動かない'
   for (let i = 0; i < 200 && b.y > 0.1; i++) { const q = landing(b)!; far = Math.max(far, Math.hypot(q.x - a.x, q.z - a.z)); stepBall(b, 1 / 60); }
   expect(far).toBeLessThan(0.3); expect(Math.hypot(b.x - a.x, b.z - a.z)).toBeLessThan(0.6);
 });
+const none = { mx: 0, mz: 0, dash: false, pass: false, shoot: false, through: false, long: false };
+it('ゴールキックは、長く押すほど遠くへ、最後は相手の陣地まで飛ぶ', () => {
+  const far = (btn: 'long' | 'shoot', hold: number) => {
+    const m = new Match({ teams: [ALL[2], ALL[11]], halfMinutes: 3, humans: [true, false], seed: 5 }), d = m.dir[0];
+    m.setup({ type: 'goalkick', team: 0, x: -47 * d, z: 6, indirect: false, taker: m.teams[0].gk });
+    for (let i = 0; i < 40; i++) m.step([none, null]);
+    for (let i = 0; i < hold; i++) m.step([{ ...none, mx: d, [btn]: true }, null]);
+    for (let i = 0; i < 60 && !(m.phase === 'play' && m.ball.owner < 0); i++) m.step([none, null]);
+    return m.pass!.x * d + 47;
+  };
+  for (const btn of ['long', 'shoot'] as const) {
+    const a = far(btn, 4), b = far(btn, 60);
+    expect(a).toBeGreaterThan(28); expect(a).toBeLessThan(46); expect(b).toBeGreaterThan(58);
+  }
+});
+it('CPUのゴールキックは、選手が並んで画面が切り替わる間を待ってから蹴る', () => {
+  const m = new Match({ teams: [ALL[2], ALL[11]], halfMinutes: 3, humans: [false, false], seed: 5 });
+  m.setup({ type: 'goalkick', team: 1, x: -47 * m.dir[1], z: 6, indirect: false, taker: m.teams[1].gk });
+  let n = 0; while (m.phase === 'ready' && n < 600) { m.step([null, null]); n++; }
+  expect(n).toBeGreaterThan(60); expect(n).toBeLessThan(150);
+});

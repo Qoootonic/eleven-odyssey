@@ -53,10 +53,10 @@ export class View {
   private look = new THREE.Vector3();
   private zoom = 0;
   private match: Match | null = null;
-  /** フリーキックとPKで、キッカーの後ろからゴールを見る視点。k は切り替わり具合（0〜1） */
-  private back = { k: 0, r: null as Restart | null, x: 0, z: 0, d: 1, on: false, t: 0 };
-  /** キッカーの後ろから見ている間の、攻める向き（1か-1）。ふつうの視点なら 0 */
-  get turned() { return this.back.on && !this.show ? this.back.d : 0; }
+  /** フリーキック・PK・コーナーキック・ゴールキックで、キッカーの後ろから見る視点。k は切り替わり具合（0〜1） */
+  private back = { k: 0, r: null as Restart | null, x: 0, z: 0, d: 1, on: false, t: 0, p: new THREE.Vector3(), to: new THREE.Vector3(), a: 0 };
+  /** キッカーの後ろから見ている間の、画面の奥の向き（角度）。ふつうの視点なら null */
+  get turned() { return this.back.on && !this.show ? this.back.a : null; }
   private time = 0;
   /** タイトル画面などでゆっくり回り込む */
   attract = false;
@@ -262,9 +262,8 @@ export class View {
     this.cam.position.set(mix(this.look.x + sway, Math.sin(this.time * 0.2) * 9), mix(h, 31), mix(this.look.z + dist, 82));
     this.cam.lookAt(mix(this.look.x, 0), mix(up, 5), mix(this.look.z, -22));
     if (this.back.k > 0.001 && !show && w < 0.01) {
-      const q = this.back, gx = HL * q.d, D = hyp(gx - q.x, q.z), fx = (gx - q.x) / D, fz = -q.z / D, e = q.k * q.k * (3 - 2 * q.k), a = this.cam.position.clone();
-      const p = new THREE.Vector3(q.x - fx * 11.5 - fz * 2.2, 4.6, q.z - fz * 11.5 + fx * 2.2), from = new THREE.Vector3(this.look.x, up, this.look.z), to = new THREE.Vector3(q.x + fx * D * 0.8, 4.6 - (D * 0.8 + 11.5) * 0.14, q.z + fz * D * 0.8); // 手前のボールから、奥のゴールまで入る角度
-      this.cam.position.copy(a.lerp(p, e)); this.cam.lookAt(from.lerp(to, e));
+      const q = this.back, e = q.k * q.k * (3 - 2 * q.k), from = new THREE.Vector3(this.look.x, up, this.look.z);
+      this.cam.position.lerp(q.p, e); this.cam.lookAt(from.lerp(q.to, e));
     }
     if (show) this.replayCam(show, bx, by, bz, dt); else if (this.shown) { this.shown = null; this.look.set(tx, 0, tz); }
     this.fall.update(this.time, this.look, this.gl.domElement.height, this.cam.fov);
@@ -278,17 +277,41 @@ export class View {
   }
 
   private behind(m: Match, r: Restart | null, dt: number) {
-    const q = this.back, on = !!r && !this.attract && !this.show && (r.type === 'penalty' || (r.type === 'freekick' && r.x * m.dir[r.team] > 12 && hyp(HL - r.x * m.dir[r.team], r.z) < 38));
+    const q = this.back, on = !!r && !this.attract && !this.show && (r.type === 'penalty' || r.type === 'freekick' || r.type === 'corner' || r.type === 'goalkick');
     if (on) {
-      if (q.r !== r || q.k < 0.5) Object.assign(q, { r, x: r!.x, z: r!.z, d: m.dir[r!.team], k: 1 });
+      if (q.r !== r || q.k < 0.5) { Object.assign(q, { r, x: r!.x, z: r!.z, d: m.dir[r!.team], k: 1 }); this.aimBack(r!); }
       q.on = true; q.k = 1; q.t = 0;
       return;
     }
     // 打った後は、止まるか入るまで後ろから見せる。パスやクロスなら、すぐ元の視点へ戻す
     q.t += dt; // 蹴ってからの時間
-    const pk = q.r?.type === 'penalty', fly = m.phase === 'play' && m.ball.shotBy >= 0 && m.ball.owner < 0 && q.t < 2.2;
+    const type = q.r?.type, far = type === 'corner' && q.z < 0;
+    if (type === 'corner' || type === 'goalkick') { // 蹴る瞬間まで見せて、落ちる所が見えるふつうの視点へ
+      if (q.on && (q.t > 0.3 || m.phase === 'ready')) { q.on = false; if (far) q.k = 0; } // 奥のコーナーは向きが逆なので、回り込まずに切り替える
+      if (!q.on) q.k = m.phase === 'ready' ? 0 : Math.max(0, q.k - dt / 0.6);
+      return;
+    }
+    const pk = type === 'penalty', fly = m.phase === 'play' && m.ball.shotBy >= 0 && m.ball.owner < 0 && q.t < 2.2;
     if (q.on && !fly && !(m.phase === 'goal' && m.phaseT < 0.9) && !(pk && m.phase !== 'ready' && q.t < 1.3)) q.on = false;
     if (!q.on) q.k = m.phase === 'ready' ? 0 : Math.max(0, q.k - dt / 0.6);
+  }
+  /** キッカーの後ろのカメラの位置と、見る所を決める */
+  private aimBack(r: Restart) {
+    const q = this.back, d = q.d, gx = HL * d, D = hyp(gx - q.x, q.z), fx = (gx - q.x) / D, fz = -q.z / D;
+    if (r.type === 'corner') { // コーナーの外から、キッカーとゴール前を一緒に見る
+      const s = Math.sign(q.z) || 1;
+      q.p.set(q.x + d * 1.5, 6, q.z + s * 10.5); q.to.set(d * (HL - 2.5), 0, s * 5);
+    } else if (r.type === 'goalkick') { // キーパーの斜め後ろから、前の味方まで見る
+      q.p.set(q.x - d * 11, 9.5, q.z + 12); q.to.set(q.x + d * 17, 0, q.z - 5);
+    } else {
+      const long = clamp((D - 34) / 30, 0, 1), B = 11.5 + long * 2, h = 4.6 + long * 1.8; // 遠いほど少し高く、広く見る
+      q.p.set(q.x - fx * B - fz * 2.2, h, q.z - fz * B + fx * 2.2); q.to.set(q.x + fx * D * 0.8, 0, q.z + fz * D * 0.8);
+    }
+    if (r.type !== 'goalkick') { // 手前のボールが画面の下の方に必ず映り、奥のゴールまで入る上下の角度
+      const near = hyp(q.x - q.p.x, q.z - q.p.z), t = (r.type === 'corner' ? 0.8 : 0.7) * Math.tan(this.cam.fov * Math.PI / 360), g = q.p.y / near;
+      q.to.y = q.p.y - hyp(q.to.x - q.p.x, q.to.z - q.p.z) * (g - t) / (1 + g * t);
+    }
+    q.a = r.type === 'corner' || r.type === 'goalkick' || (r.type === 'freekick' && D > 38) ? Math.atan2(q.to.z - q.p.z, q.to.x - q.p.x) : d > 0 ? 0 : Math.PI;
   }
   private rl = new THREE.Vector3();
   private rp = new THREE.Vector3();

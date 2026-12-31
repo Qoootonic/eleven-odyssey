@@ -75,7 +75,7 @@ export function aiTeam(m: Match, t: TeamId) {
   }
   const marked = new Set<number>();
   for (const p of m.mates(t)) {
-    if (m.isGK(p)) { if (own === p && (p.id !== human || m.holdT > 6)) carrier(m, p); continue; } // 人が持ち続けても6秒で放す
+    if (m.isGK(p)) { if (own === p && m.phase === 'play' && (p.id !== human || m.holdT > 6)) carrier(m, p); continue; } // 人が持ち続けても6秒で放す
     if (p.id === human || !(p.st === 'run' || p.st === 'kick')) continue;
     if (ready) continue; // 並んだ位置で待つ
     if (own === p) { carrier(m, p); continue; }
@@ -306,7 +306,10 @@ export function aiRestart(m: Match) {
     case 'throwin': return go('pass', pickBest((q) => safe(q, true) - hyp(q.x - r.x, q.z - r.z) * 0.05), 0.2);
     case 'goalkick': {
       const q = pickBest((c) => safe(c, false) - hyp(c.x - r.x, c.z - r.z) * 0.015);
-      return m.rng.next() < 0.65 ? go('pass', q) : go('long', pickBest((c) => (hyp(c.x - r.x, c.z - r.z) > 30 ? 0.5 : -1) + safe(c, true)), 0.6);
+      // 近くが空いていればつなぎ、そうでなければ前へ大きく蹴る
+      if (m.rng.next() < (m.nearest(o, q.x, q.z)[1] > 9 ? 0.45 : 0.1)) return go('pass', q);
+      const f = pickBest((c) => (hyp(c.x - r.x, c.z - r.z) > 36 ? 0.5 : -1) + safe(c, true));
+      return go('long', f, clamp((hyp(f.x - r.x, f.z - r.z) - 36) / 32, 0.15, 0.95));
     }
     case 'freekick': {
       const D = hyp(HL * d - r.x, r.z);

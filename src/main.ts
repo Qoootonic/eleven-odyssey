@@ -900,14 +900,14 @@ let last = performance.now(), acc = 0;
 let drawDt = 0;
 let hold = false; // メニューで押したボタンが試合に伝わらないよう、離すまで無視する
 /** キッカーの後ろから見ている間は、画面で見た向きを、ピッチの向きに読み替える。元の視点に戻った時、倒したままのスティックは離すか倒し直すまで向きを変えない */
-const grips = [0, 1].map(() => ({ t: 0, x: 0, z: 0, held: false }));
+const grips = [0, 1].map(() => ({ t: null as number | null, x: 0, z: 0, held: false }));
 function turn(p: Pad, i = 0): Pad {
   const g = grips[i], want = view.turned, l = Math.hypot(p.mx, p.mz);
   if (want !== g.t) {
-    if (want || l < 0.25 || (g.held && (p.mx * g.x + p.mz * g.z) / l < 0.7)) { g.t = want; g.held = false; }
+    if (want !== null || l < 0.25 || (g.held && (p.mx * g.x + p.mz * g.z) / l < 0.7)) { g.t = want; g.held = false; }
     else if (!g.held) { g.held = true; g.x = p.mx / l; g.z = p.mz / l; }
   } else g.held = false;
-  if (g.t) [p.mx, p.mz] = [-p.mz * g.t, p.mx * g.t];
+  if (g.t !== null) { const c = Math.cos(g.t), s = Math.sin(g.t); [p.mx, p.mz] = [-p.mx * s - p.mz * c, p.mx * c - p.mz * s]; }
   return p;
 }
 function readPads(): [Pad, Pad] {

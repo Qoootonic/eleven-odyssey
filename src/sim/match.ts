@@ -421,6 +421,7 @@ export class Match {
         const dx = cos(k.face), dz = sin(k.face);
         if (r.type === 'penalty') this.startKick(k, { kind: 'shot', c: pow, dx, dz, t: 0.3, mod, aimZ: stick ? pad.mz * 3.3 : 0 });
         else if (r.type === 'throwin') this.startKick(k, { kind: btn === 'long' || btn === 'shoot' ? 'long' : 'pass', c: pow, dx, dz, t: 0.15 });
+        else if (r.type === 'goalkick' && btn === 'shoot') this.startKick(k, { kind: 'long', c: pow, dx, dz, t: 0.18 }); // シュートボタンでも大きく蹴る
         else this.kickBtn(k, btn, pow, dx, dz, stick ? pad.mz : 0, mod, 0.18);
       }
       return;

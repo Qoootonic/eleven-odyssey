@@ -68,6 +68,13 @@ function crossTarget(m: Match, p: Player, c: number): number {
   return best;
 }
 
+/** 大きなゴールキックが落ちる所へ、一番早く行ける味方。遠すぎれば -1 */
+function bigTarget(m: Match, p: Player, x: number, z: number): number {
+  let best = -1, bd = 16;
+  for (const q of m.mates(p.team)) { const D = hyp(q.x - x, q.z - z); if (q !== p && !m.isGK(q) && D < bd) (bd = D), (best = q.id); }
+  return best;
+}
+
 /** (tx,tz) へ time 秒で落ちる浮き球 */
 function loft(m: Match, tx: number, tz: number, time: number, ty = 0.3): [number, number, number] {
   const b = m.ball;
@@ -110,7 +117,10 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
   const len = hyp(k.dx, k.dz) || 1, dx = k.dx / len, dz = k.dz / len;
   const human = m.teams[p.team].human;
   let to = k.target ?? -1;
-  if (k.cross) to = crossTarget(m, p, k.c);
+  // ゴールキック：押した長さで、ハーフラインの手前から相手の陣地まで大きく飛ばす
+  const big = r?.type === 'goalkick' && kind === 'long' ? 36 + k.c * 32 : 0;
+  if (big) to = bigTarget(m, p, b.x + dx * big, b.z + dz * big);
+  else if (k.cross) to = crossTarget(m, p, k.c);
   else if (to < 0) {
     if (kind === 'pass') to = pickTarget(m, p, dx, dz, (thr ? 6 : 9) + k.c * 28, 1.15, false, human);
     else if (kind === 'through') to = throughTarget(m, p, dx, dz, k.c, !!k.mod || k.c > 0.72);
@@ -118,7 +128,12 @@ export function performKick(m: Match, p: Player, k: Kick, head = false) {
   }
   const q = to >= 0 ? m.p[to] : null;
   let vx = 0, vy = 0, vz = 0, tx: number, tz: number;
-  if (!q && k.cross) { // 誰もいなければ、ゴール前の空いた所へ
+  if (big) { // 落ちる所に近い味方がいれば、少しだけそちらへ寄せる
+    tx = b.x + dx * big; tz = b.z + dz * big;
+    if (q) { const D = hyp(q.x - tx, q.z - tz) || 1, g = Math.min(D, 5) / D; tx += (q.x - tx) * g; tz += (q.z - tz) * g; }
+    tx = clamp(tx, -HL + 3, HL - 3); tz = clamp(tz, -HW + 2.5, HW - 2.5);
+    [vx, vy, vz] = loft(m, tx, tz, 0.9 + hyp(tx - b.x, tz - b.z) * 0.031);
+  } else if (!q && k.cross) { // 誰もいなければ、ゴール前の空いた所へ
     tx = (HL - 9) * d; tz = -Math.sign(b.z) * (k.c - 0.5) * 8;
     [vx, vy, vz] = loft(m, tx, tz, 0.85 + hyp(tx - b.x, tz - b.z) * 0.024, 1.6);
   } else if (!q) { // 受け手がいなければ、その方向のスペースへ
